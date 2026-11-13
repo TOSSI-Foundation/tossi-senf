@@ -245,7 +245,7 @@ func (s *Service) modify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var doc any
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	if err = json.Unmarshal(raw, &doc); err != nil {
 		sbi.WriteProblem(w, sbi.NewProblem(http.StatusInternalServerError, sbi.CauseSystemFailure, err.Error()))
 		return
 	}

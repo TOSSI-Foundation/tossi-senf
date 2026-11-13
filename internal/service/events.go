@@ -51,7 +51,7 @@ func (s *sub) conditions() []models.SensingEventCondition {
 
 // objectEvents evaluates the position based conditions after a round and
 // sends one report with the objects concerned when any fired.
-func (s *sub) objectEvents(now time.Time) {
+func (s *sub) objectEvents() {
 	e := &s.ev
 	if e.inside == nil {
 		e.inside, e.inBand = map[string]*hyst{}, map[string]*hyst{}

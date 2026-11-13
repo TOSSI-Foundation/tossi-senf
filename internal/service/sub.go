@@ -184,7 +184,7 @@ func (s *sub) onRound(r Round) {
 			s.report(s.objects(), true)
 		}
 	case models.EventTrigger:
-		s.objectEvents(r.Time)
+		s.objectEvents()
 	}
 }
 

@@ -109,7 +109,7 @@ func TestAllOrNothing(t *testing.T) {
 	} else if e, ok := err.(*Error); !ok || e.Index != 1 {
 		t.Fatalf("error %v", err)
 	}
-	if v, _ := Get(doc, "/a"); v != 1.0 {
+	if v, err := Get(doc, "/a"); err != nil || v != 1.0 {
 		t.Fatal("document changed by a failed patch")
 	}
 }

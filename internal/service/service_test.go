@@ -135,7 +135,7 @@ func (e *env) do(t *testing.T, method, path, ctype string, body any) (answer, []
 		}
 		rd = bytes.NewReader(raw)
 	}
-	req, err := http.NewRequest(method, e.sbi.URL+path, rd)
+	req, err := http.NewRequestWithContext(t.Context(), method, e.sbi.URL+path, rd)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,8 +191,8 @@ func TestErrors(t *testing.T) {
 	if p := problem(t, raw); resp.StatusCode != 400 || p.Cause != "MANDATORY_IE_MISSING" || p.InvalidParams[0].Param != "/notifUri" {
 		t.Fatalf("missing notifUri: %d %s", resp.StatusCode, raw)
 	}
-	if resp, _ := e.do(t, "POST", base, "text/plain", ok); resp.StatusCode != 415 {
-		t.Fatalf("media type: %d", resp.StatusCode)
+	if a, _ := e.do(t, "POST", base, "text/plain", ok); a.StatusCode != 415 {
+		t.Fatalf("media type: %d", a.StatusCode)
 	}
 	bad := ok
 	bad.AfID = "stranger"
@@ -208,17 +208,17 @@ func TestErrors(t *testing.T) {
 	}
 	periodicNoInterval := ok
 	periodicNoInterval.SensRepParams = &models.SensingReportingParams{RepMode: models.Periodic}
-	if resp, _ := e.do(t, "POST", base, sbi.ContentJSON, periodicNoInterval); resp.StatusCode != 400 {
-		t.Fatalf("periodic without interval: %d", resp.StatusCode)
+	if a, _ := e.do(t, "POST", base, sbi.ContentJSON, periodicNoInterval); a.StatusCode != 400 {
+		t.Fatalf("periodic without interval: %d", a.StatusCode)
 	}
-	if resp, raw := e.do(t, "DELETE", base+"/nope", "", nil); resp.StatusCode != 404 || problem(t, raw).Cause != "SUBSCRIPTION_NOT_FOUND" {
-		t.Fatalf("delete unknown: %d", resp.StatusCode)
+	if a, raw := e.do(t, "DELETE", base+"/nope", "", nil); a.StatusCode != 404 || problem(t, raw).Cause != "SUBSCRIPTION_NOT_FOUND" {
+		t.Fatalf("delete unknown: %d", a.StatusCode)
 	}
-	if resp, raw := e.do(t, "GET", "/nsenf-other/v1/x", "", nil); resp.StatusCode != 404 || problem(t, raw).Cause != "INVALID_API" {
-		t.Fatalf("unknown API: %d", resp.StatusCode)
+	if a, raw := e.do(t, "GET", "/nsenf-other/v1/x", "", nil); a.StatusCode != 404 || problem(t, raw).Cause != "INVALID_API" {
+		t.Fatalf("unknown API: %d", a.StatusCode)
 	}
-	if resp, _ := e.do(t, "GET", base, "", nil); resp.StatusCode != 405 {
-		t.Fatalf("GET: %d", resp.StatusCode)
+	if a, _ := e.do(t, "GET", base, "", nil); a.StatusCode != 405 {
+		t.Fatalf("GET: %d", a.StatusCode)
 	}
 	if e.svc.Count() != 0 {
 		t.Fatal("a rejected request left a subscription")
@@ -299,8 +299,8 @@ func TestEnteringEvent(t *testing.T) {
 		EventCondList: []models.SensingEventCondition{{EventType: models.EventObjectEntering}},
 	})
 	s.SensReq.TargetSensingArea = []models.TargetSensingArea{circle(zone.Lat, zone.Lon, 150)}
-	if resp, raw := e.do(t, "POST", APIPath, sbi.ContentJSON, s); resp.StatusCode != 201 {
-		t.Fatalf("create: %d %s", resp.StatusCode, raw)
+	if a, raw := e.do(t, "POST", APIPath, sbi.ContentJSON, s); a.StatusCode != 201 {
+		t.Fatalf("create: %d %s", a.StatusCode, raw)
 	}
 	notes := e.af.waitFor(t, 5*time.Second, func(n []models.SensingServiceNotification) bool { return len(n) >= 1 })
 	r := notes[0].SensingReport
@@ -325,24 +325,24 @@ func TestPatchAndDelete(t *testing.T) {
 	loc := resp.Header.Get("Location")
 	path := loc[strings.Index(loc, APIPath):]
 	ok := []models.PatchItem{{Op: "replace", Path: "/sensRepParams/repInterval", Value: 2}}
-	if resp, raw := e.do(t, "PATCH", path, sbi.ContentPatchJSON, ok); resp.StatusCode != 204 {
-		t.Fatalf("patch: %d %s", resp.StatusCode, raw)
+	if a, raw := e.do(t, "PATCH", path, sbi.ContentPatchJSON, ok); a.StatusCode != 204 {
+		t.Fatalf("patch: %d %s", a.StatusCode, raw)
 	}
 	// the new interval is in force: reports every 2 s instead of 20 s
 	e.af.waitFor(t, 3*time.Second, func(n []models.SensingServiceNotification) bool { return len(n) >= 2 })
 	badOp := []models.PatchItem{{Op: "remove", Path: "/nope"}}
-	if resp, _ := e.do(t, "PATCH", path, sbi.ContentPatchJSON, badOp); resp.StatusCode != 400 {
-		t.Fatalf("bad patch: %d", resp.StatusCode)
+	if a, _ := e.do(t, "PATCH", path, sbi.ContentPatchJSON, badOp); a.StatusCode != 400 {
+		t.Fatalf("bad patch: %d", a.StatusCode)
 	}
 	notMine := []models.PatchItem{{Op: "replace", Path: "/afId", Value: "stranger"}}
-	if resp, raw := e.do(t, "PATCH", path, sbi.ContentPatchJSON, notMine); resp.StatusCode != 403 || problem(t, raw).Cause != "SENSING_NOT_AUTHORIZED" {
-		t.Fatalf("unauthorized patch: %d", resp.StatusCode)
+	if a, raw := e.do(t, "PATCH", path, sbi.ContentPatchJSON, notMine); a.StatusCode != 403 || problem(t, raw).Cause != "SENSING_NOT_AUTHORIZED" {
+		t.Fatalf("unauthorized patch: %d", a.StatusCode)
 	}
-	if resp, _ := e.do(t, "PATCH", path, sbi.ContentJSON, ok); resp.StatusCode != 415 {
-		t.Fatalf("patch media type: %d", resp.StatusCode)
+	if a, _ := e.do(t, "PATCH", path, sbi.ContentJSON, ok); a.StatusCode != 415 {
+		t.Fatalf("patch media type: %d", a.StatusCode)
 	}
-	if resp, _ := e.do(t, "DELETE", path, "", nil); resp.StatusCode != 204 {
-		t.Fatalf("delete: %d", resp.StatusCode)
+	if a, _ := e.do(t, "DELETE", path, "", nil); a.StatusCode != 204 {
+		t.Fatalf("delete: %d", a.StatusCode)
 	}
 	n := len(e.af.all())
 	time.Sleep(300 * time.Millisecond)
