@@ -12,7 +12,7 @@ Four repositories take part. The SenF is a new NF. The other three are small cha
 | `senf` (new, module `github.com/Shiva-Marshall/tossi-senf`) | `main` | none | all | the SenF; goes to `nfs/senf` |
 | `Tossi-libs` | `senf` | `main` at `3d05602` | `3626860` Add SenF NF type, nsenf-sensing service and SenfInfo; `4f1b936` Keep senfInfo in discovery profiles and in BSON | TS 29.510 V20.1.0 NF type `SENF`, service name `nsenf-sensing`, `SenfInfo` on `NFProfile` and `NFProfileDiscovery` |
 | `nfs/nrf` | `senf` | `tossi` at `16d74f4` | `0f72580` Keep senfInfo of NF profiles; `32bd980` Test senfInfo from register to discovery | the NRF dropped `senfInfo`; tests from NFRegister to the NFDiscover answer |
-| `nfs/nef` | `senf` | `tossi` at `b6d3638` | `0f9f335` Add 3gpp-sensing API relayed to the SenF; `543145e` Leave 3gpp-sensing out of the NRF profile | the AF-facing SensingService API (TS 29.522 V20.1.0 clause 5.49), relayed to Nsenf_SensingService |
+| `nfs/nef` | `senf` | `tossi` at `b6d3638` | `0f9f335` Add 3gpp-sensing API relayed to the SenF; `543145e` Leave 3gpp-sensing out of the NRF profile; `a0185e5` Lab manifest for the NEF with 3gpp-sensing | the AF-facing SensingService API (TS 29.522 V20.1.0 clause 5.49), relayed to Nsenf_SensingService |
 
 ## Order
 
