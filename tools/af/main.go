@@ -18,6 +18,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -38,8 +39,11 @@ func main() {
 	interval := flag.Int("interval", 2, "repInterval, s")
 	maxRep := flag.Int("max", 0, "maxRepNum (0: none)")
 	event := flag.String("event", "OBJECT_ENTERING_AREA", "event type for EVENT_TRIGGER")
+	threshold := flag.Int("threshold", 2, "numObjThrUp for AERIAL_OBJECT_COUNT_EXCEEDED")
 	save := flag.String("save", "", "file for the received notifications (JSON lines)")
 	nef := flag.String("nef", "", "NEF apiRoot: use 3gpp-sensing (TS 29.522) instead of Nsenf")
+	deleteAfter := flag.Duration("delete-after", 0, "unsubscribe (DELETE) after this time, sent to the Location path on the -senf / -nef address (for a Location host this host cannot resolve)")
+	afArea := flag.String("note", "", "free text printed with the result (test case name)")
 	flag.Parse()
 	var saved *json.Encoder
 	if *save != "" {
@@ -104,7 +108,11 @@ func main() {
 	case "PERIODIC":
 		sub.SensRepParams.RepInterval = interval
 	case "EVENT_TRIGGER":
-		sub.SensRepParams.EventCondList = []models.SensingEventCondition{{EventType: models.SensingEvent(*event)}}
+		cond := models.SensingEventCondition{EventType: models.SensingEvent(*event)}
+		if cond.EventType == models.EventObjectCountExceeded {
+			cond.EventInfo = &models.SensingEventInformation{NumObjThrUp: threshold}
+		}
+		sub.SensRepParams.EventCondList = []models.SensingEventCondition{cond}
 	}
 	if *maxRep > 0 {
 		sub.SensRepParams.MaxRepNum = maxRep
@@ -141,10 +149,25 @@ func main() {
 		os.Exit(1)
 	}
 	loc := resp.Header.Get("Location")
+	if *afArea != "" {
+		fmt.Println("case:", *afArea)
+	}
+	if *deleteAfter > 0 {
+		base := *senf
+		if *nef != "" {
+			base = *nef
+		}
+		if u, perr := url.Parse(loc); perr == nil {
+			loc = base + u.Path
+		}
+	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
-	select {
-	case <-sig:
+	var after <-chan time.Time
+	if *deleteAfter > 0 {
+		after = time.After(*deleteAfter)
+	}
+	unsubscribe := func() {
 		dctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		req, err := http.NewRequestWithContext(dctx, http.MethodDelete, loc, nil)
@@ -154,7 +177,15 @@ func main() {
 		if resp, err := cli.Do(req); err == nil {
 			fmt.Printf("DELETE -> %d\n", resp.StatusCode)
 			resp.Body.Close()
+		} else {
+			fmt.Printf("DELETE failed: %v\n", err)
 		}
+	}
+	select {
+	case <-after:
+		unsubscribe()
+	case <-sig:
+		unsubscribe()
 	case <-done:
 		fmt.Println("subscription ended by the SenF")
 	}
