@@ -4,6 +4,6 @@
 version = 1
 
 [[annotations]]
-path = ["go.mod", "go.sum", ".gitignore", ".dockerignore", "testdata/**"]
+path = ["go.mod", "go.sum", ".gitignore", ".dockerignore", "testdata/**", "internal/*/testdata/**"]
 SPDX-FileCopyrightText = "2026 TOSSI Foundation"
 SPDX-License-Identifier = "Apache-2.0"
