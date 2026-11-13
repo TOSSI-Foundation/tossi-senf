@@ -18,9 +18,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ishidawataru/sctp"
-
 	"github.com/Shiva-Marshall/tossi-senf/internal/nsap"
+	"github.com/ishidawataru/sctp"
 )
 
 // Config of the Ns endpoint.
@@ -230,8 +229,10 @@ func (a *association) handle(raw []byte) {
 			if errors.As(err, &ie) {
 				code := p.ProcedureCode
 				trig := int(p.Type)
-				ei.Diag = &nsap.CriticalityDiagnostics{ProcedureCode: &code, Triggering: &trig,
-					IEs: []nsap.IEDiagnostic{{Criticality: ie.Criticality, ID: ie.ID, Missing: ie.Missing}}}
+				ei.Diag = &nsap.CriticalityDiagnostics{
+					ProcedureCode: &code, Triggering: &trig,
+					IEs: []nsap.IEDiagnostic{{Criticality: ie.Criticality, ID: ie.ID, Missing: ie.Missing}},
+				}
 			}
 		} else {
 			ei.Cause = protocolError(nsap.ProtoTransferSyntaxError)
@@ -242,7 +243,7 @@ func (a *association) handle(raw []byte) {
 		return
 	}
 	if _, setup := m.(nsap.NsSetupRequest); !setup && a.gnb == nil {
-		_ = a.send(nsap.ErrorIndication{Cause: protocolError(nsap.ProtoMessageNotCompatibleWithState)})
+		a.sendOrLog(nsap.ErrorIndication{Cause: protocolError(nsap.ProtoMessageNotCompatibleWithState)})
 		return
 	}
 	now := time.Now()
@@ -261,7 +262,7 @@ func (a *association) handle(raw []byte) {
 			a.gnb.TRPs = x.TRPs
 		}
 		a.srv.mu.Unlock()
-		_ = a.send(nsap.RANConfigurationUpdateAcknowledge{})
+		a.sendOrLog(nsap.RANConfigurationUpdateAcknowledge{})
 		a.log.Info("ns: RAN configuration updated", "gnb", a.gnb.Key)
 	case nsap.ErrorIndication:
 		a.log.Warn("ns: error indication from gNB", "cause", x.Cause, "diag", x.Diag)
@@ -288,7 +289,15 @@ func (a *association) handle(raw []byte) {
 	case nsap.SensingModificationFailure:
 		a.answer(nsap.ProcSensingModification, x.MeasurementID, x)
 	default:
-		_ = a.send(nsap.ErrorIndication{Cause: protocolError(nsap.ProtoMessageNotCompatibleWithState)})
+		a.sendOrLog(nsap.ErrorIndication{Cause: protocolError(nsap.ProtoMessageNotCompatibleWithState)})
+	}
+}
+
+// sendOrLog sends m and logs a failure: used for answers whose loss the
+// gNB notices on its own (no response before its timer).
+func (a *association) sendOrLog(m nsap.Message) {
+	if err := a.send(m); err != nil {
+		a.log.Warn("ns: send failed", "err", err)
 	}
 }
 

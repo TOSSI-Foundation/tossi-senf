@@ -45,10 +45,16 @@ func TestPartialOverridesAndErrors(t *testing.T) {
 		"nfInstanceId: x\nsbi: {registerAddress: a}\nsource: {type: ns}\n", // no port
 		"nfInstanceId: x\nsbi: {registerAddress: a}\nsource: {type: radar}\n",
 		"nfInstanceId: x\nsbi: {registerAddress: a}\nsource: {type: sim, sim: {}}\nsensing: {confidencePercent: 100}\n",
+		"nfInstanceId: x\nsbi: {registerAddress: a}\nsource: {type: sim, sim: {}}\nnrf: {plmnList: [{mcc: '01', mnc: '01'}]}\n",
+		"nfInstanceId: x\nsbi: {registerAddress: a}\nsource: {type: sim, sim: {}}\nnrf: {plmnList: [{mcc: '001', mnc: '1a'}]}\n",
 	} {
-		if _, err := Parse([]byte(bad)); err == nil {
+		if _, perr := Parse([]byte(bad)); perr == nil {
 			t.Fatalf("accepted: %q", bad)
 		}
+	}
+	c, err = Parse([]byte("nfInstanceId: x\nsbi: {registerAddress: a}\nsource: {type: sim, sim: {}}\nnrf: {plmnList: [{mcc: '001', mnc: '01'}]}\n"))
+	if err != nil || len(c.Nrf.PlmnList) != 1 || c.Nrf.PlmnList[0].Mnc != "01" {
+		t.Fatalf("plmnList %v %+v", err, c.Nrf.PlmnList)
 	}
 	if _, err := Load(filepath.Join(os.TempDir(), "does-not-exist.yaml")); err == nil {
 		t.Fatal("missing file")

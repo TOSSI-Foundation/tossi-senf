@@ -68,6 +68,7 @@ type Profile struct {
 	NfInstanceName string               `json:"nfInstanceName,omitempty"`
 	NfType         string               `json:"nfType"`
 	NfStatus       string               `json:"nfStatus"`
+	PlmnList       []models.PlmnID      `json:"plmnList,omitempty"`
 	HeartBeatTimer int                  `json:"heartBeatTimer,omitempty"`
 	Fqdn           string               `json:"fqdn,omitempty"`
 	Ipv4Addresses  []string             `json:"ipv4Addresses,omitempty"`
@@ -88,6 +89,7 @@ func BuildProfile(c *config.Config) Profile {
 	p := Profile{
 		NfInstanceID: c.NfInstanceID, NfInstanceName: "tossi-senf", NfType: NFTypeSenF, NfStatus: statusRegistered,
 		HeartBeatTimer: c.Nrf.HeartbeatSeconds, SenfInfo: &SenfInfo{ServiceArea: c.Nrf.ServiceArea},
+		PlmnList: c.Nrf.PlmnList,
 	}
 	ep := ipEndPoint{Transport: "TCP", Port: c.Sbi.Port}
 	if ip := net.ParseIP(c.Sbi.RegisterAddress); ip != nil && ip.To4() != nil {

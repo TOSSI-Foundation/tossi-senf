@@ -277,3 +277,9 @@ type ReportItem struct {
 	Path   string `json:"path"`
 	Reason string `json:"reason,omitempty"`
 }
+
+// PlmnID, TS 29.571 5.4.4.3.
+type PlmnID struct {
+	Mcc string `json:"mcc"`
+	Mnc string `json:"mnc"`
+}

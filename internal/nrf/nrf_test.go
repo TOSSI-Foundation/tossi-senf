@@ -48,7 +48,7 @@ func TestRegisterHeartbeatDeregister(t *testing.T) {
 	}))
 	defer nrfSrv.Close()
 	c, err := config.Parse([]byte("nfInstanceId: 9b2b6a3e-5c1d-4f7e-8a2b-3c4d5e6f7a80\nsbi: {registerAddress: 10.1.2.3, port: 8000}\n" +
-		"nrf: {register: true, uri: " + nrfSrv.URL + ", heartbeatSeconds: 10}\nsource: {type: sim, sim: {}}\n"))
+		"nrf: {register: true, uri: " + nrfSrv.URL + ", heartbeatSeconds: 10, plmnList: [{mcc: '001', mnc: '01'}]}\nsource: {type: sim, sim: {}}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,6 +74,9 @@ func TestRegisterHeartbeatDeregister(t *testing.T) {
 	svc := profile["nfServices"].([]any)[0].(map[string]any)
 	if svc["serviceName"] != "nsenf-sensing" || svc["versions"].([]any)[0].(map[string]any)["apiVersionInUri"] != "v1" {
 		t.Fatalf("service %v", svc)
+	}
+	if pl, ok := profile["plmnList"].([]any); !ok || pl[0].(map[string]any)["mnc"] != "01" {
+		t.Fatalf("plmnList %v", profile["plmnList"])
 	}
 	if _, ok := profile["senfInfo"]; !ok {
 		t.Fatal("no senfInfo")

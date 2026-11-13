@@ -3,7 +3,9 @@
 
 // Command af is a test Application Function for the SenF: it subscribes to
 // Nsenf_SensingService (TS 29.545), receives the notifications on an HTTP/2
-// cleartext endpoint and prints them, and unsubscribes on Ctrl-C.
+// cleartext endpoint and prints them, and unsubscribes on Ctrl-C. With -nef
+// it is an untrusted AF instead and uses the NEF SensingService API
+// (TS 29.522 clause 5.49) at that apiRoot.
 package main
 
 import (
@@ -37,6 +39,7 @@ func main() {
 	maxRep := flag.Int("max", 0, "maxRepNum (0: none)")
 	event := flag.String("event", "OBJECT_ENTERING_AREA", "event type for EVENT_TRIGGER")
 	save := flag.String("save", "", "file for the received notifications (JSON lines)")
+	nef := flag.String("nef", "", "NEF apiRoot: use 3gpp-sensing (TS 29.522) instead of Nsenf")
 	flag.Parse()
 	var saved *json.Encoder
 	if *save != "" {
@@ -53,7 +56,11 @@ func main() {
 		var n models.SensingServiceNotification
 		raw, err := io.ReadAll(r.Body)
 		if err == nil {
-			err = json.Unmarshal(raw, &n)
+			if *nef != "" {
+				n, err = fromNEF(raw)
+			} else {
+				err = json.Unmarshal(raw, &n)
+			}
 		}
 		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
@@ -102,12 +109,19 @@ func main() {
 	if *maxRep > 0 {
 		sub.SensRepParams.MaxRepNum = maxRep
 	}
-	body, err := json.Marshal(sub)
+	target := *senf + "/nsenf-sensing/v1/subscriptions"
+	var body []byte
+	if *nef != "" {
+		target = *nef + "/3gpp-sensing/v1/" + *afID + "/subscriptions"
+		body, err = json.Marshal(toNEF(sub, *interval))
+	} else {
+		body, err = json.Marshal(sub)
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
 	cli := sbi.NewClient(nil)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, *senf+"/nsenf-sensing/v1/subscriptions", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
 		log.Fatal(err)
 	}

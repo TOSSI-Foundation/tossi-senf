@@ -56,15 +56,19 @@ func TestOverNs(t *testing.T) {
 	if err != nil {
 		t.Skipf("SCTP not available: %v", err)
 	}
-	go func() { _ = srv.Serve(ctx) }()
+	go func() {
+		if serr := srv.Serve(ctx); serr != nil && ctx.Err() == nil {
+			t.Error(serr)
+		}
+	}()
 
 	origin := geo.Geodetic{Lat: 48.1, Lon: 11.6}
 	sc := sim.UMaAV(origin, 500, sim.NISTCalibrated)
 	sc.DropTargets(rand.New(rand.NewPCG(5, 6)), 3, 500/1.7320508)
 	network := fakegnb.NewNetwork(sc, time.Now(), 9, log)
 	go func() {
-		if err := network.Run(ctx, "127.0.0.1", port); err != nil {
-			t.Error(err)
+		if rerr := network.Run(ctx, "127.0.0.1", port); rerr != nil {
+			t.Error(rerr)
 		}
 	}()
 	deadline := time.Now().Add(5 * time.Second)
@@ -94,7 +98,7 @@ func TestOverNs(t *testing.T) {
 	var notes []models.SensingServiceNotification
 	af := h2c(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var n models.SensingServiceNotification
-		if err := json.NewDecoder(r.Body).Decode(&n); err == nil {
+		if derr := json.NewDecoder(r.Body).Decode(&n); derr == nil {
 			mu.Lock()
 			notes = append(notes, n)
 			mu.Unlock()
@@ -104,10 +108,13 @@ func TestOverNs(t *testing.T) {
 	defer af.Close()
 
 	r := 600.0
-	sub := models.SensingServiceSubscription{AfID: "utm-1", NotifURI: af.URL + "/n", NotifCorreID: "ns-1",
+	sub := models.SensingServiceSubscription{
+		AfID: "utm-1", NotifURI: af.URL + "/n", NotifCorreID: "ns-1",
 		SensReq: &models.SensingServiceRequirements{SensingType: models.ObjectTracking, TargetSensingArea: []models.TargetSensingArea{{
-			TargetArea: models.GeographicArea{Shape: models.ShapePointUncertaintyCircle, Point: &models.GeographicalCoordinates{Lat: origin.Lat, Lon: origin.Lon}, Uncertainty: &r}}}},
-		SensRepParams: &models.SensingReportingParams{RepMode: models.Periodic, RepInterval: ptr(1), MaxRepNum: ptr(8)}}
+			TargetArea: models.GeographicArea{Shape: models.ShapePointUncertaintyCircle, Point: &models.GeographicalCoordinates{Lat: origin.Lat, Lon: origin.Lon}, Uncertainty: &r},
+		}}},
+		SensRepParams: &models.SensingReportingParams{RepMode: models.Periodic, RepInterval: ptr(1), MaxRepNum: ptr(8)},
+	}
 	body, err := json.Marshal(sub)
 	if err != nil {
 		t.Fatal(err)
@@ -121,8 +128,11 @@ func TestOverNs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(resp.Body)
 	resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create: %d %s", resp.StatusCode, raw)
 	}

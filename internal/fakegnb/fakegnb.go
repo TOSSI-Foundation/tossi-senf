@@ -20,13 +20,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ishidawataru/sctp"
-
 	"github.com/Shiva-Marshall/tossi-senf/internal/gad"
 	"github.com/Shiva-Marshall/tossi-senf/internal/ns"
 	"github.com/Shiva-Marshall/tossi-senf/internal/nsap"
 	"github.com/Shiva-Marshall/tossi-senf/internal/nssource"
 	"github.com/Shiva-Marshall/tossi-senf/internal/sim"
+	"github.com/ishidawataru/sctp"
 )
 
 const deg = math.Pi / 180
@@ -75,8 +74,10 @@ func (n *Network) Run(ctx context.Context, addr string, port int) error {
 	var wg sync.WaitGroup
 	errc := make(chan error, len(n.Sites()))
 	for k, trps := range n.Sites() {
-		g := &gnb{net: n, index: k, trps: trps, meas: map[int]chan struct{}{},
-			id: nsap.GlobalGNBID{PLMN: [3]byte{0x00, 0xf1, 0x10}, ID: uint32(100 + k), Bits: 22}}
+		g := &gnb{
+			net: n, index: k, trps: trps, meas: map[int]chan struct{}{},
+			id: nsap.GlobalGNBID{PLMN: [3]byte{0x00, 0xf1, 0x10}, ID: uint32(100 + k), Bits: 22},
+		}
 		g.log = n.Log.With("gnb", g.id.ID)
 		conn, err := ns.Dial(addr, port, 4)
 		if err != nil {
@@ -118,6 +119,12 @@ func (g *gnb) send(m nsap.Message, stream uint16) error {
 	ppid := g.net.PPID
 	_, err = g.conn.SCTPWrite(b, &sctp.SndRcvInfo{Stream: stream, PPID: ppid>>24 | (ppid>>8)&0xff00 | (ppid<<8)&0xff0000 | ppid<<24})
 	return err
+}
+
+func (g *gnb) sendOrLog(m nsap.Message, stream uint16) {
+	if err := g.send(m, stream); err != nil {
+		g.log.Warn("fakegnb: send failed", "err", err)
+	}
 }
 
 func (g *gnb) setup() nsap.NsSetupRequest {
@@ -172,7 +179,7 @@ func (g *gnb) serve(ctx context.Context) error {
 		case nsap.SensingRequest:
 			g.start(ctx, x)
 		case nsap.SensingModificationRequest:
-			_ = g.send(nsap.SensingModificationResponse{MeasurementID: x.MeasurementID}, 0)
+			g.sendOrLog(nsap.SensingModificationResponse{MeasurementID: x.MeasurementID}, 0)
 		case nsap.SensingAbort:
 			g.stop(x.MeasurementID)
 		case nsap.RANConfigurationUpdateAcknowledge, nsap.ErrorIndication:
@@ -182,13 +189,15 @@ func (g *gnb) serve(ctx context.Context) error {
 
 func (g *gnb) start(ctx context.Context, x nsap.SensingRequest) {
 	if x.Type != nsap.MeasurePoints {
-		_ = g.send(nsap.SensingFailure{MeasurementID: x.MeasurementID,
-			Cause: nsap.Cause{Group: nsap.CauseRadioNetwork, Value: nsap.RadioMeasurementTypeNotSupported}}, 0)
+		g.sendOrLog(nsap.SensingFailure{
+			MeasurementID: x.MeasurementID,
+			Cause:         nsap.Cause{Group: nsap.CauseRadioNetwork, Value: nsap.RadioMeasurementTypeNotSupported},
+		}, 0)
 		return
 	}
 	if x.Mode.Kind == nsap.ReportOneTime {
 		res := g.results(time.Now())
-		_ = g.send(nsap.SensingResponse{MeasurementID: x.MeasurementID, Results: &res}, 0)
+		g.sendOrLog(nsap.SensingResponse{MeasurementID: x.MeasurementID, Results: &res}, 0)
 		return
 	}
 	if err := g.send(nsap.SensingResponse{MeasurementID: x.MeasurementID}, 0); err != nil {

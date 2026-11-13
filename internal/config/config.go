@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -46,6 +47,12 @@ type Sbi struct {
 	CABundle        string `json:"caBundle,omitempty"` // for https clients (NRF, notification targets)
 }
 
+// Mcc and Mnc patterns of TS 29.571 table 5.4.2-1.
+var (
+	mccRe = regexp.MustCompile(`^\d{3}$`)
+	mncRe = regexp.MustCompile(`^\d{2,3}$`)
+)
+
 // Nrf is the NRF registration (TS 29.510).
 type Nrf struct {
 	URI              string `json:"uri"`
@@ -54,6 +61,8 @@ type Nrf struct {
 	// ServiceArea is put in senfInfo.serviceArea (type FFS in TS 29.510
 	// v20.1.0: a GeographicArea list here). Empty: any area.
 	ServiceArea []models.GeographicArea `json:"serviceArea,omitempty"`
+	// PlmnList is NFProfile.plmnList. Empty: the NRF fills in its own.
+	PlmnList []models.PlmnID `json:"plmnList,omitempty"`
 }
 
 // Sensing holds the service settings.
@@ -160,6 +169,11 @@ func (c *Config) check() error {
 	}
 	if c.Sbi.RegisterAddress == "" {
 		errs = append(errs, errors.New("sbi.registerAddress missing"))
+	}
+	for _, p := range c.Nrf.PlmnList {
+		if !mccRe.MatchString(p.Mcc) || !mncRe.MatchString(p.Mnc) {
+			errs = append(errs, fmt.Errorf("nrf.plmnList: bad PLMN %s-%s", p.Mcc, p.Mnc))
+		}
 	}
 	if c.Nrf.Register && c.Nrf.URI == "" {
 		errs = append(errs, errors.New("nrf.uri missing"))
