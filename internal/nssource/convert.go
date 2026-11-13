@@ -17,6 +17,7 @@ import (
 	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
 	"github.com/Shiva-Marshall/tossi-senf/internal/models"
 	"github.com/Shiva-Marshall/tossi-senf/internal/nsap"
+	"github.com/Shiva-Marshall/tossi-senf/internal/stat"
 )
 
 const deg = math.Pi / 180
@@ -41,12 +42,13 @@ func PointFrom(p nsap.Point, trp int, d Defaults) fusion.Point {
 		SigR:  d.SigmaRange, SigVr: d.SigmaVr, SigAz: d.SigmaAz, SigZen: d.SigmaZen,
 	}
 	if u := p.Uncertainty; u != nil {
-		// a zero standard deviation would make the covariance singular:
-		// the quantization step bounds it from below
-		fp.SigR = math.Max(float64(u.Range)/100, 0.1/math.Sqrt(12))
-		fp.SigVr = math.Max(float64(u.RadialVelocity)/1000, 0.01/math.Sqrt(12))
-		fp.SigAz = math.Max(float64(u.Azimuth)/100, 0.1/math.Sqrt(12)) * deg
-		fp.SigZen = math.Max(float64(u.Zenith)/100, 0.1/math.Sqrt(12)) * deg
+		// the reported error and the IE's quantization (step^2/12) are
+		// independent and add; the second also keeps the covariance regular
+		// for a reported zero (docs/senf-math.md 4.1)
+		fp.SigR = math.Hypot(float64(u.Range)/100, 0.1/math.Sqrt(12))
+		fp.SigVr = math.Hypot(float64(u.RadialVelocity)/1000, 0.01/math.Sqrt(12))
+		fp.SigAz = math.Hypot(float64(u.Azimuth)/100, 0.1/math.Sqrt(12)) * deg
+		fp.SigZen = math.Hypot(float64(u.Zenith)/100, 0.1/math.Sqrt(12)) * deg
 	}
 	return fp
 }
@@ -74,13 +76,41 @@ func PointTo(p fusion.Point) nsap.Point {
 }
 
 // TRPFrom builds the fusion TRP of an NsAP TRP information item in frame.
+// The position's quantization (and, for the high accuracy form, its stated
+// uncertainty) becomes the TRP position variance (docs/senf-math.md 4.1).
 func TRPFrom(id string, t nsap.TRPInfo, frame geo.Frame) (fusion.TRP, geo.Geodetic, bool) {
-	s, err := gad.Decode(t.Position)
-	if err != nil || (s.Type != gad.TypePointAltitude && s.Type != gad.TypePointAltitudeEllipsoid) {
-		return fusion.TRP{}, geo.Geodetic{}, false
+	var at geo.Geodetic
+	var latStep, lonStep, altStep, sigH, sigV float64
+	if h := t.HA; h != nil {
+		at = geo.Geodetic{Lat: gad.HALat(h.Lat), Lon: gad.HALon(h.Lon), H: gad.HAAlt(h.Alt)}
+		latStep, lonStep, altStep = gad.HALatStep, gad.HALonStep, gad.HAAltStep
+		// TS 23.032 6.2a uncertainty at the stated confidence: one sigma of
+		// a 2D (horizontal) and a 1D (vertical) normal
+		if c := float64(h.HConf) / 100; c > 0 && c < 1 {
+			sigH = gad.HAUncertainty(h.SemiMajor) / math.Sqrt(-2*math.Log(1-c))
+		}
+		if c := float64(h.VConf) / 100; c > 0 && c < 1 {
+			sigV = gad.HAUncertainty(h.UncAlt) / stat.NormalQuantile(0.5+c/2)
+		}
+	} else {
+		s, err := gad.Decode(t.Position)
+		if err != nil || (s.Type != gad.TypePointAltitude && s.Type != gad.TypePointAltitudeEllipsoid) {
+			return fusion.TRP{}, geo.Geodetic{}, false
+		}
+		at = geo.Geodetic{Lat: s.Point.Lat, Lon: s.Point.Lon, H: s.Altitude}
+		latStep, lonStep, altStep = gad.LatStep, gad.LonStep, 1
 	}
-	at := geo.Geodetic{Lat: s.Point.Lat, Lon: s.Point.Lon, H: s.Altitude}
-	return fusion.NewTRP(id, frame, at, float64(t.UnambiguousVr)/100), at, true
+	tr := fusion.NewTRP(id, frame, at, float64(t.UnambiguousVr)/100)
+	// metres per degree at the TRP: WGS 84 meridian and prime vertical
+	// radii of curvature, plus the height
+	const a, e2 = 6378137.0, 6.69437999014e-3
+	sl := math.Sin(at.Lat * deg)
+	w := math.Sqrt(1 - e2*sl*sl)
+	mN := (a*(1-e2)/(w*w*w) + at.H) * deg
+	mE := (a/w + at.H) * math.Cos(at.Lat*deg) * deg
+	se, sn := lonStep*mE, latStep*mN
+	tr.PosVar = geo.Vec3{se*se/12 + sigH*sigH, sn*sn/12 + sigH*sigH, altStep*altStep/12 + sigV*sigV}
+	return tr, at, true
 }
 
 // AreaToNsAP codes a target area for the SENSING REQUEST: a polygon as

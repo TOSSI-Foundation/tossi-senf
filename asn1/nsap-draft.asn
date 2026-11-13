@@ -24,7 +24,8 @@
 --     azimuth (0.1 degree, counter clockwise from geographic North in the
 --     GCS, TS 38.455 convention) and zenith (0.1 degree from the vertical),
 --     power (0.1 dB), confidence, optional standard deviations.
---   * TRP information (position, LCS to GCS orientation, unambiguous radial
+--   * TRP information (position: TS 23.032 point or the TS 38.455 9.2.49
+--     high accuracy position; LCS to GCS orientation, unambiguous radial
 --     velocity), needed by the SenF for Level C (TR 38.765 5.3), carried
 --     optionally in NS SETUP REQUEST and RAN CONFIGURATION UPDATE.
 --   * Time stamp: SFN, slot and an optional absolute time (NRPPa TimeStamp).
@@ -954,7 +955,7 @@ TRPInformationList ::= SEQUENCE (SIZE(1..maxnoofTRPs)) OF TRPInformationItem
 
 TRPInformationItem ::= SEQUENCE {
 	tRP-ID					TRP-ID,
-	tRPPosition				OCTET STRING,		-- TS 23.032 7.3.5 ellipsoid point with altitude
+	tRPPosition				TRPPosition,
 	lCS-to-GCS				LCS-to-GCS			OPTIONAL,
 	unambiguousRadialVelocity	INTEGER (1..1000000)	OPTIONAL,	-- 0.01 m/s, the interval lambda/(2 T)
 	iE-Extensions			ProtocolExtensionContainer { {TRPInformationItem-ExtIEs} }	OPTIONAL,
@@ -962,6 +963,39 @@ TRPInformationItem ::= SEQUENCE {
 }
 
 TRPInformationItem-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- TOSSI: as TRPPositionDirectAccuracy of TS 38.455 9.2.47: the TS 23.032
+-- 7.3.5 ellipsoid point with altitude (about 1 m steps), or the high
+-- accuracy position of TS 38.455 9.2.49 (millimetre steps), which a TRP
+-- used for sensing should give.
+TRPPosition ::= CHOICE {
+	gAD						OCTET STRING,
+	highAccuracy			NGRANHighAccuracyAccessPointPosition,
+	choice-Extension		ProtocolIE-SingleContainer { {TRPPosition-ExtIEs} }
+}
+
+TRPPosition-ExtIEs NSAP-PROTOCOL-IES ::= {
+	...
+}
+
+-- TS 38.455 9.2.49 (TS 23.032 6.1a, 6.2a, 6.3a)
+NGRANHighAccuracyAccessPointPosition ::= SEQUENCE {
+	latitude				INTEGER (-2147483648..2147483647),
+	longitude				INTEGER (-2147483648..2147483647),
+	altitude				INTEGER (-64000..1280000),
+	uncertaintySemi-major	INTEGER (0..255),
+	uncertaintySemi-minor	INTEGER (0..255),
+	orientationOfMajorAxis	INTEGER (0..179),
+	horizontalConfidence	INTEGER (0..100),
+	uncertaintyAltitude		INTEGER (0..255),
+	verticalConfidence		INTEGER (0..100),
+	iE-Extensions			ProtocolExtensionContainer { {NGRANHighAccuracyAccessPointPosition-ExtIEs} }	OPTIONAL,
+	...
+}
+
+NGRANHighAccuracyAccessPointPosition-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
 	...
 }
 

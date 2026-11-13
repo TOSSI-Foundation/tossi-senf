@@ -436,3 +436,58 @@ func DecodeVelocity(b []byte) (Velocity, error) {
 	}
 	return v, nil
 }
+
+// High accuracy point and altitude (TS 23.032 6.1a, 6.3a), as carried by
+// the integers of TS 38.455 9.2.49 NG-RAN High Accuracy Access Point
+// Position: latitude N = floor(X 2^31 / 90), longitude N = floor(X 2^31 /
+// 180) (both 32 bit two's complement; the poles and 180 degrees east take
+// the last value), altitude a = N 2^-7 m in -64000..1280000 (-500 m to
+// 10000 m; encoded to the nearest step).
+
+// HALatCode returns the high accuracy latitude number of lat, degrees.
+func HALatCode(lat float64) int32 { return clamp32(math.Floor(lat * (1 << 31) / 90)) }
+
+// HALonCode returns the high accuracy longitude number of lon, degrees.
+func HALonCode(lon float64) int32 { return clamp32(math.Floor(lon * (1 << 31) / 180)) }
+
+// HAAltCode returns the high accuracy altitude number of alt, metres.
+func HAAltCode(alt float64) int32 {
+	return int32(math.Max(-64000, math.Min(1280000, math.Round(alt*128))))
+}
+
+// HALat decodes a high accuracy latitude number to the centre of its step
+// (the encoding floors), as LatFromCode does.
+func HALat(n int32) float64 { return (float64(n) + 0.5) * 90 / (1 << 31) }
+
+// HALon decodes a high accuracy longitude number to the centre of its step.
+func HALon(n int32) float64 { return (float64(n) + 0.5) * 180 / (1 << 31) }
+
+// Steps of the codes, for the quantization variance step^2/12: latitude and
+// longitude in degrees, altitude in metres.
+const (
+	LatStep   = 90.0 / latScale
+	LonStep   = 360.0 / lonScale
+	HALatStep = 90.0 / (1 << 31)
+	HALonStep = 180.0 / (1 << 31)
+	HAAltStep = 1.0 / 128
+)
+
+// HAAlt decodes a high accuracy altitude number.
+func HAAlt(n int32) float64 { return float64(n) / 128 }
+
+// HAUncertainty is the high accuracy uncertainty of code k, metres
+// (TS 23.032 6.2a: C = 0.3, x = 0.02).
+func HAUncertainty(k int) float64 { return 0.3 * (math.Pow(1.02, float64(k)) - 1) }
+
+// HAUncertaintyCode is the smallest code whose uncertainty is at least r.
+func HAUncertaintyCode(r float64) int {
+	k := 0
+	for k < 255 && HAUncertainty(k) < r {
+		k++
+	}
+	return k
+}
+
+func clamp32(v float64) int32 {
+	return int32(math.Max(math.MinInt32, math.Min(math.MaxInt32, v)))
+}

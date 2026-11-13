@@ -125,8 +125,21 @@ def area_list():
 def trp_list():
     go, py = [], []
     for _ in range(rnd.randint(1, 64 if maybe(0.1) else 4)):
-        tid, pos = ext_int(1, 65535), rbytes(9, 9)
-        g, p = {'ID': tid, 'Position': b64(pos)}, {'tRP-ID': tid, 'tRPPosition': pos}
+        tid = ext_int(1, 65535)
+        if maybe():
+            pos = rbytes(9, 9)
+            g, p = {'ID': tid, 'Position': b64(pos)}, {'tRP-ID': tid, 'tRPPosition': ('gAD', pos)}
+        else:
+            ha = [rnd.choice([-2**31, 2**31 - 1, rnd.randint(-2**31, 2**31 - 1)]),
+                  rnd.choice([-2**31, 2**31 - 1, rnd.randint(-2**31, 2**31 - 1)]),
+                  rnd.choice([-64000, 1280000, rnd.randint(-64000, 1280000)]),
+                  rnd.randint(0, 255), rnd.randint(0, 255), rnd.randint(0, 179), rnd.randint(0, 100),
+                  rnd.randint(0, 255), rnd.randint(0, 100)]
+            names = ['latitude', 'longitude', 'altitude', 'uncertaintySemi-major', 'uncertaintySemi-minor',
+                     'orientationOfMajorAxis', 'horizontalConfidence', 'uncertaintyAltitude', 'verticalConfidence']
+            gnames = ['Lat', 'Lon', 'Alt', 'SemiMajor', 'SemiMinor', 'Orientation', 'HConf', 'UncAlt', 'VConf']
+            g = {'ID': tid, 'HA': dict(zip(gnames, ha))}
+            p = {'tRP-ID': tid, 'tRPPosition': ('highAccuracy', dict(zip(names, ha)))}
         if maybe():
             b, d, s = rnd.randint(0, 3599), rnd.randint(0, 3599), rnd.randint(0, 3599)
             g['LCS'], p['lCS-to-GCS'] = {'Bearing': b, 'Downtilt': d, 'Slant': s}, {'bearing': b, 'downtilt': d, 'slant': s}

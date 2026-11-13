@@ -24,6 +24,7 @@ import (
 	"github.com/Shiva-Marshall/tossi-senf/internal/ns"
 	"github.com/Shiva-Marshall/tossi-senf/internal/nsap"
 	"github.com/Shiva-Marshall/tossi-senf/internal/nssource"
+	"github.com/Shiva-Marshall/tossi-senf/internal/radar"
 	"github.com/Shiva-Marshall/tossi-senf/internal/sim"
 	"github.com/ishidawataru/sctp"
 )
@@ -38,14 +39,19 @@ type Network struct {
 	Log      *slog.Logger
 	// CoverageRadius of the supported area of each gNB, m.
 	CoverageRadius float64
+	// Waveform, when set, makes the points with the waveform emulation
+	// (internal/radar) instead of the Level C error model.
+	Waveform *radar.Config
 
-	mu  sync.Mutex
-	rng *rand.Rand
+	mu      sync.Mutex
+	rng     *rand.Rand
+	seed    uint64
+	running []active
 }
 
 // NewNetwork returns a network of gNBs for sc.
 func NewNetwork(sc *sim.Scenario, start time.Time, seed uint64, log *slog.Logger) *Network {
-	return &Network{Scenario: sc, Start: start, Log: log, CoverageRadius: 1000, rng: rand.New(rand.NewPCG(seed, 11))}
+	return &Network{Scenario: sc, Start: start, Log: log, CoverageRadius: 1000, rng: rand.New(rand.NewPCG(seed, 11)), seed: seed}
 }
 
 // Sites groups the scenario's TRPs by gNB: TRPs that share a position are
@@ -71,6 +77,9 @@ func (n *Network) Sites() [][]int {
 // Run connects all gNBs to the SenF at addr:port and serves them until ctx
 // ends.
 func (n *Network) Run(ctx context.Context, addr string, port int) error {
+	if n.Waveform != nil {
+		go n.drive(ctx)
+	}
 	var wg sync.WaitGroup
 	errc := make(chan error, len(n.Sites()))
 	for k, trps := range n.Sites() {
@@ -139,9 +148,14 @@ func (g *gnb) setup() nsap.NsSetupRequest {
 	for j, i := range g.trps {
 		s := sc.Sites[i]
 		bearing := int(math.Round(math.Mod(s.Boresight/deg+360, 360)*10)) % 3600
+		// the high accuracy position of TS 38.455 9.2.49: the emulated TRP
+		// position is exact, so the uncertainty codes are 0 at 68 %
 		req.TRPs = append(req.TRPs, nsap.TRPInfo{
-			ID:            j + 1,
-			Position:      gad.EncodePointAltitude(gad.Point{Lat: s.At.Lat, Lon: s.At.Lon}, s.At.H),
+			ID: j + 1,
+			HA: &nsap.HAPosition{
+				Lat: gad.HALatCode(s.At.Lat), Lon: gad.HALonCode(s.At.Lon), Alt: gad.HAAltCode(s.At.H),
+				HConf: 68, VConf: 68,
+			},
 			LCS:           &nsap.LCS{Bearing: bearing},
 			UnambiguousVr: int(math.Round(sc.Radio.Period() * 100)),
 		})
@@ -197,6 +211,15 @@ func (g *gnb) start(ctx context.Context, x nsap.SensingRequest) {
 	}
 	if x.Mode.Kind == nsap.ReportOneTime {
 		res := g.results(time.Now())
+		if g.net.Waveform != nil {
+			now := time.Now()
+			g.net.mu.Lock()
+			rng := rand.New(rand.NewPCG(g.net.rng.Uint64(), uint64(x.MeasurementID)))
+			g.net.mu.Unlock()
+			// the CPI that has just ended, stamped at its centre
+			st := now.Sub(g.net.Start).Seconds() - g.net.Waveform.CPI()/2
+			res = g.resultsFrom(g.net.WaveformPoints(st, rng), g.net.Start.Add(time.Duration(st*float64(time.Second))))
+		}
 		g.sendOrLog(nsap.SensingResponse{MeasurementID: x.MeasurementID, Results: &res}, 0)
 		return
 	}
@@ -208,6 +231,13 @@ func (g *gnb) start(ctx context.Context, x nsap.SensingRequest) {
 	g.meas[x.MeasurementID] = stop
 	g.mu.Unlock()
 	every := time.Duration(nsap.ReportingIntervals[min(x.Mode.Interval, len(nsap.ReportingIntervals)-1)]) * time.Millisecond
+	if g.net.Waveform != nil {
+		g.net.mu.Lock()
+		g.net.running = append(g.net.running, active{g: g, id: x.MeasurementID, interval: every})
+		g.net.mu.Unlock()
+		g.log.Info("fakegnb: sensing started (waveform)", "measurement", x.MeasurementID, "interval", every)
+		return
+	}
 	go func() {
 		t := time.NewTicker(every)
 		defer t.Stop()
@@ -230,6 +260,15 @@ func (g *gnb) start(ctx context.Context, x nsap.SensingRequest) {
 }
 
 func (g *gnb) stop(id int) {
+	g.net.mu.Lock()
+	for i, m := range g.net.running {
+		if m.g == g && m.id == id {
+			g.net.running = append(g.net.running[:i], g.net.running[i+1:]...)
+			g.log.Info("fakegnb: sensing aborted (waveform)", "measurement", id)
+			break
+		}
+	}
+	g.net.mu.Unlock()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if c, ok := g.meas[id]; ok {

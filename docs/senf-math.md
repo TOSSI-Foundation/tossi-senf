@@ -256,8 +256,15 @@ From the reported (R, φ, θ) and their standard deviations (σ_R, σ_φ,
     C_P = J diag(σ_R², σ_φ², σ_θ²) J'
 
 σ values: from the report confidence when the gNB gives one, else from
-the CRLB of 7.3 at the reported power, with the quantization floor
-(step²/12) added.
+the CRLB of 7.3 at the reported power. The NsAP quantization (0.1 m, 0.1°,
+0.01 m/s steps) is added in quadrature: σ² = σ_rep² + step²/12.
+
+The TRP position adds M diag(v_E, v_N, v_U) M' (M the rotation of 3.1):
+
+- **v** is the quantization of the coded position, step²/12 per axis, converted to metres with the WGS 84 radii of curvature at the TRP plus its height.
+- **The TS 23.032 point with altitude** (latitude 90/2²³°, longitude 360/2²⁴°, altitude 1 m) gives σ of 0.46 m E, 0.34 m N and 0.29 m U at 48° N.
+- **The TS 38.455 9.2.49 high accuracy position** has steps of 4.7 mm (latitude), 6.2 mm (longitude) and 1/128 m, with N = ⌊2³¹ X/90⌋, ⌊2³¹ X/180⌋ and a = N 2⁻⁷ m (TS 23.032 6.1a and 6.3a). Its stated uncertainty adds r_h / sqrt(-2 ln(1 - c)) horizontally and r_v / Φ⁻¹((1 + c)/2) vertically.
+- **The error is a bias, not noise.** A TRP's position error is the same in every round, so the tracker cannot average it out. With the 1 m TS 23.032 steps, the resulting track error of about 0.5 m was seen in the waveform evidence run, with reported ellipses far smaller. A TRP used for sensing should therefore send the high accuracy position, which NsAP carries as the TRPPosition CHOICE, mirroring TRPPositionDirectAccuracy of TS 38.455.
 
 Check: J against central finite differences (relative error < 1e-6); C_P
 against Monte Carlo of 10⁶ draws at R = 500 m (agrees to 2 % for σ_φ <

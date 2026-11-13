@@ -26,6 +26,9 @@ type TRP struct {
 	m [3][3]float64
 	// Period is the unambiguous radial velocity interval in m/s (0: none).
 	Period float64
+	// PosVar are the variances of the TRP position in its own ENU axes, m^2
+	// (the quantization of its coded position, docs/senf-math.md 4.1).
+	PosVar geo.Vec3
 }
 
 // NewTRP places a TRP at a geodetic position in the working frame
@@ -82,6 +85,15 @@ func Locate(t TRP, p Point) Located {
 		j.Set(i, 2, p.Range*dz[i])
 	}
 	c := mat.Mul3(j, mat.Diag(p.SigR*p.SigR, p.SigAz*p.SigAz, p.SigZen*p.SigZen), j.T())
+	if t.PosVar != (geo.Vec3{}) {
+		m := mat.New(3, 3)
+		for r := 0; r < 3; r++ {
+			for k := 0; k < 3; k++ {
+				m.Set(r, k, t.m[r][k])
+			}
+		}
+		c = mat.Add(c, mat.Mul3(m, mat.Diag(t.PosVar[0], t.PosVar[1], t.PosVar[2]), m.T()))
+	}
 	return Located{Point: p, Pos: t.Pos.Add(u.Scale(p.Range)), Cov: mat.Sym(c)}
 }
 

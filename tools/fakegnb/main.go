@@ -5,6 +5,9 @@
 // the Ns interface (internal/fakegnb): one SCTP association per site,
 // Ns Setup, sensing reports of Level C points. With -truth it writes the
 // true drone positions once a second for comparison with the SenF results.
+// With -waveform the points come from the waveform emulation: echoes at
+// every resource element and receive element, range-Doppler processing,
+// CFAR and angle estimation per TRP (slower than real time for many TRPs).
 package main
 
 import (
@@ -19,6 +22,7 @@ import (
 
 	"github.com/Shiva-Marshall/tossi-senf/internal/fakegnb"
 	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
+	"github.com/Shiva-Marshall/tossi-senf/internal/radar"
 	"github.com/Shiva-Marshall/tossi-senf/internal/sim"
 )
 
@@ -32,6 +36,7 @@ func main() {
 	seed := flag.Uint64("seed", 1, "seed")
 	calib := flag.String("calibration", "nist52", "nist52 or nist37")
 	truth := flag.String("truth", "", "file for the true positions (JSON lines)")
+	waveform := flag.Bool("waveform", false, "make the points with the waveform emulation (docs/senf-math.md 7.4 to 7.8) instead of the Level C error model")
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	radio := sim.NISTCalibrated
@@ -42,6 +47,11 @@ func main() {
 	sc.DropTargets(rand.New(rand.NewPCG(*seed, 1)), *perSector, 500/1.7320508)
 	n := fakegnb.NewNetwork(sc, time.Now(), *seed, log)
 	n.PPID = uint32(*ppid)
+	if *waveform {
+		c := radar.Baseline()
+		c.TxPowerDBm = radio.TxPowerDBm
+		n.Waveform = &c
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	if *truth != "" {

@@ -214,12 +214,49 @@ func readAreaList(r *aper.Reader) []Area {
 
 // TRPInfo is a TRP information item (TOSSI addition, TR 38.765 5.3).
 type TRPInfo struct {
-	ID       int
-	Position []byte // TS 23.032 7.3.5 ellipsoid point with altitude octets
-	LCS      *LCS
+	ID int
+	// Position is the gAD alternative of TRPPosition: TS 23.032 7.3.5
+	// ellipsoid point with altitude octets; used when HA is nil.
+	Position []byte
+	// HA is the highAccuracy alternative (TS 38.455 9.2.49).
+	HA  *HAPosition
+	LCS *LCS
 	// UnambiguousVr is the unambiguous radial velocity interval in
 	// 0.01 m/s, 0 when not given.
 	UnambiguousVr int
+}
+
+// HAPosition is NGRANHighAccuracyAccessPointPosition (TS 38.455 9.2.49):
+// the numbers of TS 23.032 6.1a, 6.2a and 6.3a (see internal/gad).
+type HAPosition struct {
+	Lat, Lon, Alt                            int32
+	SemiMajor, SemiMinor, Orientation, HConf int
+	UncAlt, VConf                            int
+}
+
+func writeHAPosition(w *aper.Writer, p HAPosition) {
+	seqStart(w, false)
+	w.Constrained(int64(p.Lat), -2147483648, 2147483647)
+	w.Constrained(int64(p.Lon), -2147483648, 2147483647)
+	w.Constrained(int64(p.Alt), -64000, 1280000)
+	w.Constrained(int64(p.SemiMajor), 0, 255)
+	w.Constrained(int64(p.SemiMinor), 0, 255)
+	w.Constrained(int64(p.Orientation), 0, 179)
+	w.Constrained(int64(p.HConf), 0, 100)
+	w.Constrained(int64(p.UncAlt), 0, 255)
+	w.Constrained(int64(p.VConf), 0, 100)
+}
+
+func readHAPosition(r *aper.Reader) HAPosition {
+	ext, p := seqRead(r, 1)
+	h := HAPosition{
+		Lat: int32(r.Constrained(-2147483648, 2147483647)), Lon: int32(r.Constrained(-2147483648, 2147483647)),
+		Alt: int32(r.Constrained(-64000, 1280000)), SemiMajor: int(r.Constrained(0, 255)), SemiMinor: int(r.Constrained(0, 255)),
+		Orientation: int(r.Constrained(0, 179)), HConf: int(r.Constrained(0, 100)), UncAlt: int(r.Constrained(0, 255)),
+		VConf: int(r.Constrained(0, 100)),
+	}
+	seqEnd(r, ext, p[0])
+	return h
 }
 
 // LCS is the LCS to GCS rotation, 0.1 degree (TS 38.901 7.1.3).
@@ -230,7 +267,14 @@ func writeTRPInfoList(w *aper.Writer, ts []TRPInfo) {
 	for _, t := range ts {
 		seqStart(w, t.LCS != nil, t.UnambiguousVr > 0, false)
 		w.ExtConstrained(int64(t.ID), 1, 65535)
-		w.OctetString(t.Position, 0, -1)
+		// TRPPosition CHOICE: gAD, highAccuracy, choice-Extension
+		if t.HA != nil {
+			w.Constrained(1, 0, 2)
+			writeHAPosition(w, *t.HA)
+		} else {
+			w.Constrained(0, 0, 2)
+			w.OctetString(t.Position, 0, -1)
+		}
 		if l := t.LCS; l != nil {
 			seqStart(w, false)
 			w.Constrained(int64(l.Bearing), 0, 3599)
@@ -248,7 +292,17 @@ func readTRPInfoList(r *aper.Reader) []TRPInfo {
 	out := make([]TRPInfo, 0, n)
 	for i := 0; i < n && r.Err() == nil; i++ {
 		ext, p := seqRead(r, 3)
-		t := TRPInfo{ID: int(r.ExtConstrained(1, 65535)), Position: r.OctetString(0, -1)}
+		t := TRPInfo{ID: int(r.ExtConstrained(1, 65535))}
+		switch r.Constrained(0, 2) {
+		case 0:
+			t.Position = r.OctetString(0, -1)
+		case 1:
+			h := readHAPosition(r)
+			t.HA = &h
+		default:
+			r.Fail(errChoiceExtension)
+			return out
+		}
 		if p[0] {
 			lext, lp := seqRead(r, 1)
 			t.LCS = &LCS{Bearing: int(r.Constrained(0, 3599)), Downtilt: int(r.Constrained(0, 3599)), Slant: int(r.Constrained(0, 3599))}

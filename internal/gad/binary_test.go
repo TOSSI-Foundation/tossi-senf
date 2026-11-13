@@ -184,3 +184,39 @@ func FuzzDecode(f *testing.F) {
 		}
 	})
 }
+
+// High accuracy coding worked by hand from TS 23.032 6.1a, 6.2a and 6.3a.
+func TestHighAccuracy(t *testing.T) {
+	// 48.1 * 2^31 / 90 = 1147710705.2..., floored
+	if n := HALatCode(48.1); n != 1147710705 {
+		t.Fatalf("lat code %d", n)
+	}
+	// -11.6 * 2^31 / 180 = -138393390.6..., floored to -138393391
+	if n := HALonCode(-11.6); n != -138393391 {
+		t.Fatalf("lon code %d", n)
+	}
+	if HALatCode(90) != math.MaxInt32 || HALatCode(-90) != math.MinInt32 || HALonCode(180) != math.MaxInt32 {
+		t.Fatal("range ends")
+	}
+	// a = N 2^-7: -500 m and 10000 m are the ends of -64000..1280000
+	if HAAltCode(-500) != -64000 || HAAltCode(10000) != 1280000 || HAAltCode(25) != 3200 || HAAltCode(1e6) != 1280000 {
+		t.Fatal("altitude codes")
+	}
+	if HAAlt(3200) != 25 {
+		t.Fatal("altitude decode")
+	}
+	// decoding gives the centre of the step, within half a step of the value
+	for _, v := range []float64{48.1, -33.8688, 0, 89.9999999} {
+		if d := math.Abs(HALat(HALatCode(v)) - v); d > HALatStep/2+1e-15 {
+			t.Fatalf("lat %g: off by %g", v, d)
+		}
+		if d := math.Abs(HALon(HALonCode(v*2)) - v*2); d > HALonStep/2+1e-15 {
+			t.Fatalf("lon %g: off by %g", v*2, d)
+		}
+	}
+	// table 6.2a-1: K = 1 is 0.006 m; C ((1 + x)^K - 1), C = 0.3, x = 0.02
+	if math.Abs(HAUncertainty(1)-0.006) > 1e-15 || HAUncertainty(0) != 0 || HAUncertaintyCode(0.006) != 1 ||
+		math.Abs(HAUncertainty(255)-46.49129) > 1e-4 {
+		t.Fatalf("uncertainty: %g %g", HAUncertainty(1), HAUncertainty(255))
+	}
+}

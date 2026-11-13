@@ -278,3 +278,27 @@ func TestDetectClustersPerTRP(t *testing.T) {
 		t.Fatalf("detections %+v", d)
 	}
 }
+
+// The TRP position variance adds M diag(PosVar) M' to the point covariance
+// (docs/senf-math.md 4.1).
+func TestLocateTRPPositionVariance(t *testing.T) {
+	work := geo.NewFrame(geo.Geodetic{Lat: 48.1, Lon: 11.6})
+	trp := NewTRP("a", work, geo.Geodetic{Lat: 48.11, Lon: 11.62, H: 25}, 0)
+	p := Point{Range: 400, Az: 0.7, Zen: 1.3, SigR: 0.1, SigAz: 0.002, SigZen: 0.003}
+	base := Locate(trp, p).Cov
+	trp.PosVar = geo.Vec3{0.25, 0.16, 0.09}
+	got := Locate(trp, p).Cov
+	// with the TRP 1.6 km away the frames differ by about 0.25 mrad: the
+	// added part is diag(PosVar) to within that rotation
+	for i := 0; i < 3; i++ {
+		for j := 0; j < 3; j++ {
+			want := 0.0
+			if i == j {
+				want = trp.PosVar[i]
+			}
+			if d := got.At(i, j) - base.At(i, j) - want; math.Abs(d) > 1e-3*0.25 {
+				t.Fatalf("added covariance (%d,%d) off by %g", i, j, d)
+			}
+		}
+	}
+}
