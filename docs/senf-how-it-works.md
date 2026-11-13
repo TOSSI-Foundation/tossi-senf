@@ -87,8 +87,6 @@ AF ◀──notify: objects─── SenF ◀──SENSING REPORT──── gN
   - the waveform level. Step 5 is computed: a PRS-structured sensing RS, the echoes at every resource element and antenna element, range-Doppler FFT, CFAR and angle FFT.
 - **Results.** Both forms meet the TR 38.765 UAV objectives against the truth, and the SenF's reported uncertainty matches the actual errors (`evidence/ns-e2e-20261113`, `evidence/nef-e2e-20261113`, `evidence/waveform-e2e-20261113`).
 - **Limit of the waveform emulation.** It uses a line-of-sight echo only, so its accuracy (centimetres) is better than a real channel will give.
-- **Not yet done:**
-  - the same processing fed by a real gNB's downlink samples (OCUDU over ZMQ, phase 7b);
-  - a real radio;
-  - a run in the lab core (phase 8, needs approval).
+- **On a real gNB's signal, in the lab core.** The same processing ran on a real OCUDU gNB's downlink over ZMQ, with emulated drone echoes and an emulated 8 × 8 array. It reported over Ns to the SenF running in the lab, to an AF directly and through the NEF (`evidence/ocudu-sensing-20261113`, `evidence/lab-20261113`).
+- **Not yet done:** a real radio with real echoes and a real antenna array.
 - **Provisional.** The NsAP encoding and some event names are provisional: 3GPP has not published them yet (`docs/senf-plan.md` section 10).

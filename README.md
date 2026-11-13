@@ -56,6 +56,7 @@ A gNB opens an SCTP association to the Ns port and runs Ns Setup. The SenF then 
 |---|---|
 | `tools/fakegnb` | emulated gNBs: each one does Ns Setup and answers SENSING REQUEST with Level C points of a simulated scene (UMa aerial, TR 38.901 / TR 38.765), with `-truth` for the true trajectories. With `-waveform` the points come from the waveform emulation of `internal/radar` instead of an error model |
 | `tools/radareval` | Monte Carlo of the waveform emulation: errors against the bounds, false alarm rate against the CFAR design |
+| `tools/sensagent` | sensing agent next to an OCUDU gNB with a ZMQ radio: uses the gNB's real downlink samples as the sensing waveform, emulates drone echoes on them, reports over Ns (`deploy/ocudu-zmq/`) |
 | `tools/af` | test AF: subscribes, prints and saves the notifications. Talks Nsenf directly, or the NEF API with `-nef` (TS 29.522 5.49) |
 | `tools/simeval` | Monte Carlo of the processing chain against the TR 38.765 objectives |
 | `tools/oracle` | Python generators of the test vectors (PROJ, scipy, sklearn, filterpy, pycrate) |
@@ -82,7 +83,9 @@ A gNB opens an SCTP association to the Ns port and runs Ns Setup. The SenF then 
   - Against both emulations, the TR 38.765 UAV objectives are met at 52 dBm: Level C points from an error model, and the waveform level.
   - The reported uncertainty matches the errors: the truth falls inside the 68 % ellipse 57 % to 72 % of the time.
   - At 37 dBm, with the error model, the false alarm rate is 4.8 to 5.6 %, at the 5 % limit.
-  - The waveform emulation has a LOS echo only. Not yet measured on a real radio.
+  - The waveform emulation has a LOS echo only.
+  - On a real OCUDU downlink (emulated echoes and array; SenF and NEF in the lab): 88 % of reported objects within 20 m, H p50 0.4 m with one TRP. The rest are tracks coasting while their drone flies tangentially, which one monostatic TRP cannot see (`docs/senf-math.md` 7.9).
+  - Not yet measured with a real radio, real echoes and a real array.
 - **TRP positions.** A gNB should give its TRP positions as the TS 38.455 9.2.49 high accuracy position, which NsAP's TRPPosition CHOICE carries. With TS 23.032 points (about 1 m steps) the SenF accounts for the quantization, but the TRP position error then dominates the accuracy.
 - **TLS.** The SBI server and clients support https, but every test so far ran over h2c.
 
