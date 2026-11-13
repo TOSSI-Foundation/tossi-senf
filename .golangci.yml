@@ -99,6 +99,11 @@ linters:
       - common-false-positives
       - legacy
       - std-error-handling
+    rules:
+      # tests repeat literals from the specifications on purpose
+      - path: _test\.go
+        linters:
+          - goconst
     paths:
       - third_party$
       - builtin$

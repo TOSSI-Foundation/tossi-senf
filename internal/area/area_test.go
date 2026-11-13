@@ -19,8 +19,11 @@ func f64(v float64) *float64 { return &v }
 func square() models.GeographicArea {
 	d := 0.0045
 	return models.GeographicArea{Shape: models.ShapePolygon, PointList: []models.GeographicalCoordinates{
-		{Lat: origin.Lat - d, Lon: origin.Lon - d}, {Lat: origin.Lat - d, Lon: origin.Lon + d},
-		{Lat: origin.Lat + d, Lon: origin.Lon + d}, {Lat: origin.Lat + d, Lon: origin.Lon - d}}}
+		{Lat: origin.Lat - d, Lon: origin.Lon - d},
+		{Lat: origin.Lat - d, Lon: origin.Lon + d},
+		{Lat: origin.Lat + d, Lon: origin.Lon + d},
+		{Lat: origin.Lat + d, Lon: origin.Lon - d},
+	}}
 }
 
 func TestPolygonWithBand(t *testing.T) {
@@ -42,8 +45,10 @@ func TestPolygonWithBand(t *testing.T) {
 func TestEllipseOrientation(t *testing.T) {
 	f := geo.NewFrame(origin)
 	// 400 m by 50 m, major axis towards the East (90 degrees clockwise from North)
-	g := models.GeographicArea{Shape: models.ShapePointUncertaintyEllipse, Point: &models.GeographicalCoordinates{Lat: origin.Lat, Lon: origin.Lon},
-		UncertaintyEllipse: &models.UncertaintyEllipse{SemiMajor: 400, SemiMinor: 50, OrientationMajor: 90}}
+	g := models.GeographicArea{
+		Shape: models.ShapePointUncertaintyEllipse, Point: &models.GeographicalCoordinates{Lat: origin.Lat, Lon: origin.Lon},
+		UncertaintyEllipse: &models.UncertaintyEllipse{SemiMajor: 400, SemiMinor: 50, OrientationMajor: 90},
+	}
 	a, err := New(f, g, nil, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -79,12 +84,18 @@ func TestRejects(t *testing.T) {
 
 func TestRelations(t *testing.T) {
 	f := geo.NewFrame(origin)
-	big, _ := New(f, square(), nil, 0)
+	must := func(a Area, err error) Area {
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	big := must(New(f, square(), nil, 0))
 	c := models.GeographicArea{Shape: models.ShapePointUncertaintyCircle, Point: &models.GeographicalCoordinates{Lat: origin.Lat, Lon: origin.Lon}, Uncertainty: f64(100)}
-	small, _ := New(f, c, nil, 0)
+	small := must(New(f, c, nil, 0))
 	far := c
 	far.Point = &models.GeographicalCoordinates{Lat: origin.Lat + 0.1, Lon: origin.Lon}
-	away, _ := New(f, far, nil, 0)
+	away := must(New(f, far, nil, 0))
 	if !small.Within(big) || big.Within(small) || !big.Intersects(small) || big.Intersects(away) {
 		t.Fatal("relations")
 	}
