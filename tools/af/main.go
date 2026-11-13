@@ -1,0 +1,128 @@
+// SPDX-FileCopyrightText: 2026 TOSSI Foundation
+// SPDX-License-Identifier: Apache-2.0
+
+// Command af is a test Application Function for the SenF: it subscribes to
+// Nsenf_SensingService (TS 29.545), receives the notifications on an HTTP/2
+// cleartext endpoint and prints them, and unsubscribes on Ctrl-C.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"time"
+
+	"github.com/Shiva-Marshall/tossi-senf/internal/models"
+	"github.com/Shiva-Marshall/tossi-senf/internal/sbi"
+)
+
+func main() {
+	senf := flag.String("senf", "http://127.0.0.1:8000", "SenF apiRoot")
+	listen := flag.String("listen", "127.0.0.1:9000", "notification listener")
+	afID := flag.String("af", "utm-1", "AF identifier")
+	lat := flag.Float64("lat", 48.1, "target area centre latitude")
+	lon := flag.Float64("lon", 11.6, "target area centre longitude")
+	radius := flag.Float64("radius", 600, "target area radius, m")
+	mode := flag.String("mode", "PERIODIC", "PERIODIC, ONE_TIME or EVENT_TRIGGER")
+	interval := flag.Int("interval", 2, "repInterval, s")
+	maxRep := flag.Int("max", 0, "maxRepNum (0: none)")
+	event := flag.String("event", "OBJECT_ENTERING_AREA", "event type for EVENT_TRIGGER")
+	flag.Parse()
+
+	done := make(chan struct{})
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var n models.SensingServiceNotification
+		raw, _ := io.ReadAll(r.Body)
+		if err := json.Unmarshal(raw, &n); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		print(n, r.Proto)
+		if n.TerminationInd {
+			close(done)
+		}
+	})
+	p := new(http.Protocols)
+	p.SetHTTP1(true)
+	p.SetUnencryptedHTTP2(true)
+	ln, err := net.Listen("tcp", *listen)
+	if err != nil {
+		log.Fatal(err)
+	}
+	go func() { _ = (&http.Server{Handler: h, Protocols: p, ReadHeaderTimeout: 5 * time.Second}).Serve(ln) }()
+
+	r := *radius
+	sub := models.SensingServiceSubscription{
+		AfID: *afID, NotifURI: "http://" + ln.Addr().String() + "/notify", NotifCorreID: fmt.Sprintf("af-%d", os.Getpid()),
+		SensReq: &models.SensingServiceRequirements{SensingType: models.ObjectTracking, TargetSensingArea: []models.TargetSensingArea{{
+			TargetArea: models.GeographicArea{Shape: models.ShapePointUncertaintyCircle, Point: &models.GeographicalCoordinates{Lat: *lat, Lon: *lon}, Uncertainty: &r},
+			AltInfo:    &models.SensingAltitudeRange{MaxAltitude: 500},
+		}}},
+		SensRepParams: &models.SensingReportingParams{RepMode: models.NotificationMethod(*mode)},
+	}
+	switch *mode {
+	case "PERIODIC":
+		sub.SensRepParams.RepInterval = interval
+	case "EVENT_TRIGGER":
+		sub.SensRepParams.EventCondList = []models.SensingEventCondition{{EventType: models.SensingEvent(*event)}}
+	}
+	if *maxRep > 0 {
+		sub.SensRepParams.MaxRepNum = maxRep
+	}
+	body, _ := json.Marshal(sub)
+	cli := sbi.NewClient(nil)
+	resp, err := cli.Post(*senf+"/nsenf-sensing/v1/subscriptions", sbi.ContentJSON, bytes.NewReader(body))
+	if err != nil {
+		log.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	fmt.Printf("POST subscriptions -> %d %s (%s)\n", resp.StatusCode, resp.Header.Get("Location"), resp.Proto)
+	if resp.StatusCode != http.StatusCreated {
+		fmt.Println(string(raw))
+		os.Exit(1)
+	}
+	loc := resp.Header.Get("Location")
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt)
+	select {
+	case <-sig:
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, http.MethodDelete, loc, nil)
+		if resp, err := cli.Do(req); err == nil {
+			fmt.Printf("DELETE -> %d\n", resp.StatusCode)
+			resp.Body.Close()
+		}
+	case <-done:
+		fmt.Println("subscription ended by the SenF")
+	}
+}
+
+func print(n models.SensingServiceNotification, proto string) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s notification (%s) corr=%s", time.Now().Format("15:04:05.000"), proto, n.NotifCorreID)
+	if n.TerminationInd {
+		fmt.Fprintf(&b, " TERMINATED cause=%q", n.Cause)
+	}
+	if r := n.SensingReport; r != nil {
+		fmt.Fprintf(&b, " report=%s objects=%d", r.ReportIdentifier, len(r.SensingResults))
+		for _, x := range r.SensingResults {
+			l := x.LocInfo
+			fmt.Fprintf(&b, "\n   %s  lat %.6f lon %.6f alt %6.1f m  +-%.1f/%.1f m (%d%%)  %5.1f km/h @%03d deg  vert %4.1f km/h %s",
+				x.ObjID[:8], l.Point.Lat, l.Point.Lon, *l.Altitude, l.UncertaintyEllipse.SemiMajor, *l.UncertaintyAltitude,
+				*l.Confidence, x.Velocity.HSpeed, x.Velocity.Bearing, *x.Velocity.VSpeed, x.Velocity.VDirection)
+		}
+	}
+	fmt.Println(b.String())
+}

@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 TOSSI Foundation
+# SPDX-License-Identifier: Apache-2.0
+#
+# TOSSI Core SenF configuration. Areas use the TS 29.572 GeographicArea
+# attribute names (shape, point, pointList, uncertainty, ...).
+
+# Fixed NF instance id (keep it stable across restarts).
+nfInstanceId: 9b2b6a3e-5c1d-4f7e-8a2b-3c4d5e6f7a80
+
+sbi:
+  scheme: http               # http or https (then tlsCert and tlsKey)
+  bindAddress: 0.0.0.0
+  port: 8000
+  registerAddress: senf      # IP or FQDN given to the NRF and in Location headers
+
+nrf:
+  register: false            # true to register as NF type SENF (needs an NRF that knows SENF)
+  uri: http://nrf:29510
+  heartbeatSeconds: 10
+  serviceArea: []            # senfInfo.serviceArea; empty: any area
+
+sensing:
+  confidencePercent: 68      # confidence of the reported ellipses (TS 23.032)
+  measurementIntervalMs: 1024  # sensing report period asked of the gNBs (TS 38.483 reporting interval)
+  oneTimeRounds: 5           # rounds before a one time report when nothing is confirmed
+
+# AF authorization data, TS 23.137 table 5.1.2-1.
+authorization:
+  suggestOnReject: true      # include suggested values in a 403 (operator policy)
+  geoidUndulation: 0         # m; altitude ranges are ellipsoidal heights when 0
+  afs:
+    - afId: utm-1
+      sensingTypes: [OBJECT_DETECTION, OBJECT_TRACKING]
+      allowedAreas:
+        - targetArea:
+            shape: POINT_UNCERTAINTY_CIRCLE
+            point: {lat: 48.1, lon: 11.6}
+            uncertainty: 3000
+      forbiddenAreas: []
+      # period: {startTime: 2026-11-13T00:00:00Z, stopTime: 2026-12-31T00:00:00Z}
+
+# Where measurements come from: "sim" (TR 38.765 Annex A scenario) in this
+# version; the gNBs over Ns (NsAP) follow.
+source:
+  type: sim
+  sim:
+    lat: 48.1
+    lon: 11.6
+    isd: 500
+    targetsPerSector: 5
+    seed: 1
+    calibration: nist52      # nist52 or nist37
+
+# Optional overrides of docs/senf-math.md clauses 4 and 5.
+# processing: {Gate: 20, Votes: 2}
+# tracking: {q: 4, qVertical: 1, confirmM: 3, confirmN: 4, initExclusion: 20}

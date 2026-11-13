@@ -1,0 +1,73 @@
+// SPDX-FileCopyrightText: 2026 TOSSI Foundation
+// SPDX-License-Identifier: Apache-2.0
+
+package nrf
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Shiva-Marshall/tossi-senf/internal/config"
+)
+
+func TestRegisterHeartbeatDeregister(t *testing.T) {
+	var mu sync.Mutex
+	var calls []string
+	var profile map[string]any
+	nrfSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		calls = append(calls, r.Method+" "+r.URL.Path+" "+r.Header.Get("Content-Type"))
+		switch r.Method {
+		case http.MethodPut:
+			raw, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(raw, &profile)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"heartBeatTimer":1}`))
+		case http.MethodPatch:
+			w.WriteHeader(http.StatusNoContent)
+		case http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer nrfSrv.Close()
+	c, err := config.Parse([]byte("nfInstanceId: 9b2b6a3e-5c1d-4f7e-8a2b-3c4d5e6f7a80\nsbi: {registerAddress: 10.1.2.3, port: 8000}\n" +
+		"nrf: {register: true, uri: " + nrfSrv.URL + ", heartbeatSeconds: 10}\nsource: {type: sim, sim: {}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		New(c, http.DefaultClient, slog.New(slog.NewTextHandler(io.Discard, nil))).Run(ctx)
+		close(done)
+	}()
+	time.Sleep(1500 * time.Millisecond) // the NRF granted a 1 s heartbeat
+	cancel()
+	<-done
+	mu.Lock()
+	defer mu.Unlock()
+	base := "/nnrf-nfm/v1/nf-instances/9b2b6a3e-5c1d-4f7e-8a2b-3c4d5e6f7a80"
+	if len(calls) < 3 || calls[0] != "PUT "+base+" application/json" ||
+		calls[1] != "PATCH "+base+" application/json-patch+json" || calls[len(calls)-1] != "DELETE "+base+" " {
+		t.Fatalf("calls %v", calls)
+	}
+	if profile["nfType"] != "SENF" || profile["nfStatus"] != "REGISTERED" {
+		t.Fatalf("profile %v", profile)
+	}
+	svc := profile["nfServices"].([]any)[0].(map[string]any)
+	if svc["serviceName"] != "nsenf-sensing" || svc["versions"].([]any)[0].(map[string]any)["apiVersionInUri"] != "v1" {
+		t.Fatalf("service %v", svc)
+	}
+	if _, ok := profile["senfInfo"]; !ok {
+		t.Fatal("no senfInfo")
+	}
+}
