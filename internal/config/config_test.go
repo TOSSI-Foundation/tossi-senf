@@ -11,6 +11,7 @@ import (
 
 	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
 	"github.com/Shiva-Marshall/tossi-senf/internal/models"
+	"go.yaml.in/yaml/v4"
 )
 
 func TestSampleConfig(t *testing.T) {
@@ -58,5 +59,31 @@ func TestPartialOverridesAndErrors(t *testing.T) {
 	}
 	if _, err := Load(filepath.Join(os.TempDir(), "does-not-exist.yaml")); err == nil {
 		t.Fatal("missing file")
+	}
+}
+
+// The configuration in the lab manifest is valid.
+func TestDeployConfig(t *testing.T) {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("caller")
+	}
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "..", "deploy", "senf.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cm struct {
+		Kind string            `yaml:"kind"`
+		Data map[string]string `yaml:"data"`
+	}
+	if err = yaml.Unmarshal(raw, &cm); err != nil || cm.Kind != "ConfigMap" {
+		t.Fatalf("manifest: %v %q", err, cm.Kind)
+	}
+	c, err := Parse([]byte(cm.Data["senfcfg.yaml"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Source.Type != "ns" || c.APIRoot() != "http://senf.aether-5gc.svc.cluster.local:8000" || len(c.Nrf.PlmnList) != 1 {
+		t.Fatalf("%+v", c)
 	}
 }

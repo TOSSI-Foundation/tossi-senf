@@ -1,0 +1,138 @@
+# SPDX-FileCopyrightText: 2026 TOSSI Foundation
+# SPDX-License-Identifier: Apache-2.0
+#
+# TOSSI SenF in the core namespace: kubectl -n aether-5gc apply -f senf.yaml
+# Review before applying: the authorized AFs and areas below are examples.
+#
+# - SBI: Nsenf_SensingService on h2c port 8000 (service "senf").
+# - Ns: gNBs open SCTP associations to port 38500 (service "senf-ns",
+#   SCTP). The port is not assigned by 3GPP yet (TS 38.482 clause 7), so
+#   gNBs are configured with it.
+# - NRF: the lab NRF (SD-Core rel-3.1.2) does not know NF type SENF and
+#   refuses the profile; register stays false until the TOSSI NRF with the
+#   "senf" branches runs there. AFs and the NEF then use the service name.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: senf
+  namespace: aether-5gc
+data:
+  senfcfg.yaml: |
+    nfInstanceId: 9b2b6a3e-5c1d-4f7e-8a2b-3c4d5e6f7a80
+    sbi:
+      scheme: http
+      bindAddress: 0.0.0.0
+      port: 8000
+      registerAddress: senf.aether-5gc.svc.cluster.local
+      caBundle: /etc/senf/tls/ca.crt
+    nrf:
+      register: false
+      uri: https://nrf:29510
+      heartbeatSeconds: 60
+      plmnList:
+        - {mcc: "001", mnc: "01"}
+      serviceArea:
+        - shape: POINT_UNCERTAINTY_CIRCLE
+          point: {lat: 52.520008, lon: 13.404954}
+          uncertainty: 1000
+    sensing:
+      confidencePercent: 68
+      measurementIntervalMs: 1024
+      oneTimeRounds: 5
+    authorization:
+      suggestOnReject: true
+      geoidUndulation: 0
+      afs:
+        - afId: utm-1
+          sensingTypes: [OBJECT_DETECTION, OBJECT_TRACKING]
+          allowedAreas:
+            - targetArea:
+                shape: POINT_UNCERTAINTY_CIRCLE
+                point: {lat: 52.520008, lon: 13.404954}
+                uncertainty: 1000
+    source:
+      type: ns
+      ns:
+        bindAddress: 0.0.0.0
+        port: 38500
+        ppid: 0
+        senfName: tossi-senf
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: senf
+  namespace: aether-5gc
+  labels: {app: senf}
+spec:
+  selector: {app: senf}
+  ports:
+    - name: sbi
+      port: 8000
+      targetPort: sbi
+      protocol: TCP
+      appProtocol: kubernetes.io/h2c
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: senf-ns
+  namespace: aether-5gc
+  labels: {app: senf}
+spec:
+  selector: {app: senf}
+  ports:
+    - name: ns
+      port: 38500
+      targetPort: ns
+      protocol: SCTP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: senf
+  namespace: aether-5gc
+  labels: {app: senf}
+spec:
+  replicas: 1
+  # One NF instance ID per SenF, and the gNB associations end on one pod.
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: senf}
+  template:
+    metadata:
+      labels: {app: senf}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+      containers:
+        - name: senf
+          image: tossi/senf:v0.1.0
+          imagePullPolicy: IfNotPresent
+          args: ["-config", "/etc/senf/senfcfg.yaml"]
+          ports:
+            - {name: sbi, containerPort: 8000}
+            - {name: ns, containerPort: 38500, protocol: SCTP}
+          readinessProbe:
+            tcpSocket: {port: sbi}
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 100m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/senf/senfcfg.yaml, subPath: senfcfg.yaml, readOnly: true}
+            - {name: tls, mountPath: /etc/senf/tls, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: senf}
+        - name: tls
+          projected:
+            sources:
+              - secret:
+                  name: 5g-control-plane-ca
+                  items: [{key: ca.crt, path: ca.crt}]

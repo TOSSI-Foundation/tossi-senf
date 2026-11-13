@@ -5,10 +5,81 @@ SPDX-License-Identifier: Apache-2.0
 
 # TOSSI SenF
 
-Sensing Function for TOSSI Core (TS 23.137, TS 29.545, TS 38.48x): detection
-and tracking of aerial objects with gNB mono-static sensing. Work in progress.
+Sensing Function for TOSSI Core. It detects and tracks aerial objects (UAVs) by gNB mono-static sensing, and reports them to Application Functions.
 
-The mathematics the code implements is specified in `docs/senf-math.md` of
-the project workspace; each package is tested against independent
-implementations through the vectors in `testdata/`, made by `tools/oracle`
-(`make testdata`).
+| Interface | Specification | Here |
+|---|---|---|
+| Stage 2 | TS 23.137 V20.0.0 | SenF, Nsenf_SensingService, SEN1/SEN2/SEN3 |
+| Nsenf_SensingService | TS 29.545 V0.3.0 | `POST/PATCH/DELETE {apiRoot}/nsenf-sensing/v1/subscriptions`, notifications |
+| NRF | TS 29.510 V20.1.0 | NF type `SENF`, service `nsenf-sensing`, `senfInfo.serviceArea` |
+| Ns (gNB to SenF) | TS 38.480 to 38.483 V0.1.0, TR 38.765 V20.0.0 | SCTP, NsAP; Level C sensing points |
+| Shapes, uncertainty | TS 29.572, TS 23.032 | WGS 84 point, ellipse, altitude |
+
+How it works, step by step: `docs/senf-how-it-works.md`.
+
+## Build, test, image
+
+Go 1.26 or later.
+
+```bash
+make build        # bin/senf
+make test         # go test -race ./...
+make lint         # golangci-lint
+make image VERSION=v0.1.0   # tossi/senf:v0.1.0
+make testdata     # regenerate the oracle vectors (Python venv, see docs/senf-math.md)
+```
+
+## Run
+
+```bash
+bin/senf -config config/senfcfg.yaml
+```
+
+`config/senfcfg.yaml` documents every setting. The sections:
+
+| Section | Settings |
+|---|---|
+| `sbi` | address, port, scheme (http or https), the address given to the NRF, CA bundle for https clients |
+| `nrf` | `register`, `uri`, heartbeat, `plmnList`, `serviceArea` (`senfInfo`) |
+| `sensing` | ellipse confidence, gNB reporting interval, rounds before a one time report |
+| `authorization` | per AF (TS 23.137 table 5.1.2-1): sensing types, allowed and forbidden areas, period |
+| `source` | `ns` (gNBs over SCTP, port 38500) or `sim` (TR 38.765 scenario inside the SenF, for tests) |
+| `processing`, `tracking` | optional overrides of `docs/senf-math.md` clauses 4 and 5 |
+
+A gNB opens an SCTP association to the Ns port and runs Ns Setup. The SenF then uses it for every subscription whose target area meets the gNB's supported area.
+
+`deploy/senf.yaml` is a manifest for the test lab namespace (`aether-5gc`). It contains a ConfigMap, a Service for the SBI (h2c), a Service for Ns (SCTP), and a Deployment.
+
+## Tools
+
+| Command | What |
+|---|---|
+| `tools/fakegnb` | emulated gNBs: each one does Ns Setup and answers SENSING REQUEST with Level C points of a simulated scene (UMa aerial, TR 38.901 / TR 38.765), with `-truth` for the true trajectories |
+| `tools/af` | test AF: subscribes, prints and saves the notifications. Talks Nsenf directly, or the NEF API with `-nef` (TS 29.522 5.49) |
+| `tools/simeval` | Monte Carlo of the processing chain against the TR 38.765 objectives |
+| `tools/oracle` | Python generators of the test vectors (PROJ, scipy, sklearn, filterpy, pycrate) |
+
+## Layout
+
+| Package | What |
+|---|---|
+| `internal/geo`, `gad`, `mat`, `stat`, `assign`, `cluster` | WGS 84 / ECEF / ENU, TS 23.032 binary shapes, small linear algebra, chi-square, Hungarian assignment, DBSCAN |
+| `internal/fusion`, `track`, `metrics` | per-round fusion of Level C points, CV Kalman tracking with M-of-N, TR 38.765 metrics |
+| `internal/sim` | the evaluation scenario and error model |
+| `internal/models`, `service`, `area`, `expose`, `jsonpatch`, `auth`, `sbi` | Nsenf_SensingService |
+| `internal/aper`, `nsap`, `ns`, `nssource` | APER, NsAP messages, the SCTP endpoint, the Ns measurement source |
+| `internal/nrf`, `config` | NRF client, configuration |
+| `asn1/nsap-draft.asn` | the provisional NsAP ASN.1 (see below) |
+
+## Status and limits
+
+- **Provisional NsAP.** TS 38.483 V0.1.0 has no ASN.1 yet. `asn1/nsap-draft.asn` (module `TOSSI-NsAP-Draft`) follows its message and IE tables and the agreements of TR 38.765. It is the same for both ends, the gNB and the SenF, and will change when 3GPP publishes its own. The SCTP port and PPID are not assigned yet: they are configured.
+- **Provisional event names.** In TS 29.545 V0.3.0 only `TIME_REACHED` and `AERIAL_OBJECT_COUNT_EXCEEDED` are named. The other sensing events (entering or leaving the area, crossing altitudes) use provisional names.
+- **Level C only.** The gNB sends sensing points. The NsAP coder also handles Level D (objects tracked by the gNB), but the processing uses only Level C.
+- **Accuracy.**
+  - Against the emulation, the TR 38.765 UAV objectives are met at 52 dBm.
+  - At 37 dBm the false alarm rate is 4.8 to 5.6 %, at the 5 % limit.
+  - Not yet measured on a real radio.
+- **TLS.** The SBI server and clients support https, but every test so far ran over h2c.
+
+Merge into TOSSI Core: `MERGE.md`.
