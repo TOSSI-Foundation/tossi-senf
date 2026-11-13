@@ -37,7 +37,9 @@ type sub struct {
 	next     time.Time // next periodic report
 	ev       eventState
 	notifier *notifier
-	ended    bool
+	// unsubscribed: ended by the AF's DELETE, queued notifications dropped
+	unsubscribed bool
+	ended        bool
 }
 
 type (
@@ -93,6 +95,8 @@ func (s *sub) run() {
 				s.log.Warn("notification target unreachable, subscription ended", "err", m.err)
 				s.terminate("", false)
 			case stopMsg:
+				// the AF unsubscribed: nothing may be sent after the answer
+				s.unsubscribed = true
 				s.terminate("", false)
 				close(m.reply)
 			case snapshotMsg:
@@ -248,7 +252,11 @@ func (s *sub) end() {
 		s.svc.src.Stop(s.id)
 	}
 	s.svc.forget(s.id)
-	go s.notifier.close()
+	if s.unsubscribed {
+		s.notifier.abort()
+	} else {
+		go s.notifier.close()
+	}
 	s.log.Info("subscription ended", "reports", s.reports)
 }
 

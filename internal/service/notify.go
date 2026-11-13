@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/Shiva-Marshall/tossi-senf/internal/models"
@@ -30,6 +31,11 @@ type notifier struct {
 	backoff []time.Duration
 	timeout time.Duration
 	done    chan struct{}
+	// ctx is cancelled by abort: the in-flight POST stops and nothing queued
+	// is sent any more
+	ctx    context.Context
+	cancel context.CancelFunc
+	once   sync.Once
 }
 
 func newNotifier(c *http.Client, log *slog.Logger, uri func() string, failed func(error)) *notifier {
@@ -38,6 +44,7 @@ func newNotifier(c *http.Client, log *slog.Logger, uri func() string, failed fun
 		failed: failed, backoff: []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second},
 		timeout: 2 * time.Second, done: make(chan struct{}),
 	}
+	n.ctx, n.cancel = context.WithCancel(context.Background())
 	go n.run()
 	return n
 }
@@ -61,29 +68,48 @@ func (n *notifier) send(m models.SensingServiceNotification) {
 
 // close stops the notifier after the queued notifications are sent.
 func (n *notifier) close() {
-	close(n.queue)
+	n.once.Do(func() { close(n.queue) })
+	<-n.done
+}
+
+// abort stops the notifier at once: queued notifications are dropped, an
+// in-flight POST is cancelled, and abort returns when nothing more can be
+// sent. Used when the AF unsubscribes (TS 29.545 5.2.2.3): no notification
+// may follow the answer to its DELETE.
+func (n *notifier) abort() {
+	n.cancel()
+	n.once.Do(func() { close(n.queue) })
 	<-n.done
 }
 
 func (n *notifier) run() {
 	defer close(n.done)
 	for m := range n.queue {
+		if n.ctx.Err() != nil {
+			continue // aborted: drop what is queued
+		}
 		body, err := json.Marshal(m)
 		if err != nil {
 			n.log.Error("encode notification", "err", err)
 			continue
 		}
 		var last error
-		for attempt := 0; attempt <= len(n.backoff); attempt++ {
+		for attempt := 0; attempt <= len(n.backoff) && n.ctx.Err() == nil; attempt++ {
 			if attempt > 0 {
-				time.Sleep(n.backoff[attempt-1])
+				select {
+				case <-time.After(n.backoff[attempt-1]):
+				case <-n.ctx.Done():
+				}
+				if n.ctx.Err() != nil {
+					break
+				}
 			}
 			if last = n.post(n.uri(), body, 0); last == nil {
 				break
 			}
 			n.log.Warn("notification failed", "attempt", attempt+1, "err", last)
 		}
-		if last != nil {
+		if last != nil && n.ctx.Err() == nil {
 			n.failed(last)
 			for range n.queue { // drain; the subscription is ending
 			}
@@ -93,7 +119,7 @@ func (n *notifier) run() {
 }
 
 func (n *notifier) post(uri string, body []byte, hops int) error {
-	ctx, cancel := context.WithTimeout(context.Background(), n.timeout)
+	ctx, cancel := context.WithTimeout(n.ctx, n.timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, uri, bytes.NewReader(body))
 	if err != nil {
