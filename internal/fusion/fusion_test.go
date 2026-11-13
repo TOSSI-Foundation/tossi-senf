@@ -15,10 +15,10 @@ import (
 
 type fusionVectors struct {
 	Locate []struct {
-		Origin, TRP     [3]float64
-		Az, Zen, Range  float64
-		Pos             [3]float64 `json:"pos"`
-		TrpPos          [3]float64 `json:"trpPos"`
+		Origin, TRP    [3]float64
+		Az, Zen, Range float64
+		Pos            [3]float64 `json:"pos"`
+		TrpPos         [3]float64 `json:"trpPos"`
 	} `json:"locate"`
 	Fuse []struct {
 		Covs  [][][]float64 `json:"covs"`
@@ -238,13 +238,19 @@ func TestAssociateAndVote(t *testing.T) {
 		t.Fatalf("groups %+v", groups)
 	}
 	trps := []TRP{{m: identity}, {m: identity}, {m: identity}}
-	g0, _ := Fuse(trps, groups[0], DefaultParams, nil, nil)
-	g2, _ := Fuse(trps, groups[2], DefaultParams, nil, nil)
+	g0, err0 := Fuse(trps, groups[0], DefaultParams, nil, nil)
+	g2, err2 := Fuse(trps, groups[2], DefaultParams, nil, nil)
+	if err0 != nil || err2 != nil {
+		t.Fatal(err0, err2)
+	}
 	if !g0.Candidate || g2.Candidate {
 		t.Fatalf("votes: %v %v", g0.Candidate, g2.Candidate)
 	}
 	// covered by a single TRP: one vote is enough
-	g2, _ = Fuse(trps, groups[2], DefaultParams, func(geo.Vec3) int { return 1 }, nil)
+	g2, err2 = Fuse(trps, groups[2], DefaultParams, func(geo.Vec3) int { return 1 }, nil)
+	if err2 != nil {
+		t.Fatal(err2)
+	}
 	if !g2.Candidate {
 		t.Fatal("single coverage vote")
 	}

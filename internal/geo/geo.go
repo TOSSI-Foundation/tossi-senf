@@ -10,14 +10,14 @@ import "math"
 
 // WGS 84 ellipsoid (EPSG 7030).
 const (
-	A    = 6378137.0
-	InvF = 298.257223563
-	F    = 1 / InvF
-	B    = A * (1 - F)
-	E2   = 2*F - F*F      // first eccentricity squared
-	Ep2  = E2 / (1 - E2)  // second eccentricity squared
-	SpeedOfLight = 299792458.0 // m/s, exact
-	deg  = math.Pi / 180
+	A            = 6378137.0
+	InvF         = 298.257223563
+	F            = 1 / InvF
+	B            = A * (1 - F)
+	E2           = 2*F - F*F     // first eccentricity squared
+	Ep2          = E2 / (1 - E2) // second eccentricity squared
+	SpeedOfLight = 299792458.0   // m/s, exact
+	deg          = math.Pi / 180
 )
 
 // Vec3 is a Cartesian vector in metres (ECEF or ENU, depending on use).
@@ -195,4 +195,14 @@ func (o Orientation) LCSToENU(az, zen float64) Vec3 {
 	}
 	// GCS (North, West, Up) to ENU
 	return Vec3{-g[1], g[0], g[2]}
+}
+
+// Wrap returns d moved by a multiple of period into [-period/2, period/2),
+// used for aliased radial velocities (docs/senf-math.md 3.3).
+func Wrap(d, period float64) float64 {
+	r := math.Mod(d+period/2, period)
+	if r < 0 {
+		r += period
+	}
+	return r - period/2
 }

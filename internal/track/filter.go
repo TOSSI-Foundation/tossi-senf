@@ -125,13 +125,7 @@ func Update(s State, o Obs) (State, error) {
 }
 
 // Wrap returns d moved by a multiple of period into [-period/2, period/2).
-func Wrap(d, period float64) float64 {
-	r := math.Mod(d+period/2, period)
-	if r < 0 {
-		r += period
-	}
-	return r - period/2
-}
+func Wrap(d, period float64) float64 { return geo.Wrap(d, period) }
 
 // PositionObs measures the position p with covariance c (3x3).
 func PositionObs(p geo.Vec3, c mat.M) Obs {

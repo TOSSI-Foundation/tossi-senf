@@ -5,6 +5,7 @@ package gad
 
 import (
 	"encoding/hex"
+	"errors"
 	"math"
 	"testing"
 
@@ -126,16 +127,20 @@ func checkDecode(t *testing.T, k int, c gadCase, b []byte) {
 // TS 23.032 v18.3.0 tables 1 and 2 example values, as printed (rounded).
 func TestUncertaintyTables(t *testing.T) {
 	// value as printed and half a unit of its last printed digit
-	horizontal := map[int][2]float64{0: {0, 0.05}, 1: {1, 0.5}, 2: {2.1, 0.05}, 20: {57.3, 0.05},
+	horizontal := map[int][2]float64{
+		0: {0, 0.05}, 1: {1, 0.5}, 2: {2.1, 0.05}, 20: {57.3, 0.05},
 		40: {443, 0.5}, 60: {3000, 500}, 80: {20000, 500}, 100: {138000, 500}, 120: {927000, 500},
-		127: {1800000, 50000}}
+		127: {1800000, 50000},
+	}
 	for k, w := range horizontal {
 		if h := Uncertainty(k); math.Abs(h-w[0]) > w[1] {
 			t.Fatalf("horizontal K=%d: %g, table %g", k, h, w[0])
 		}
 	}
-	vertical := map[int]float64{0: 0, 1: 1.13, 2: 2.28, 20: 28.7, 40: 75.8, 60: 153.0, 80: 279.4,
-		100: 486.6, 120: 826.1, 127: 990.5}
+	vertical := map[int]float64{
+		0: 0, 1: 1.13, 2: 2.28, 20: 28.7, 40: 75.8, 60: 153.0, 80: 279.4,
+		100: 486.6, 120: 826.1, 127: 990.5,
+	}
 	for k, want := range vertical {
 		if v := AltitudeUncertainty(k); math.Abs(v-want) > 0.051 {
 			t.Fatalf("altitude K=%d: %g, table %g", k, v, want)
@@ -170,7 +175,12 @@ func TestRejects(t *testing.T) {
 func FuzzDecode(f *testing.F) {
 	f.Add([]byte{0x00, 0x4a, 0xaa, 0xaa, 0x09, 0x87, 0x65})
 	f.Fuzz(func(t *testing.T, b []byte) {
-		_, _ = Decode(b)
-		_, _ = DecodeVelocity(b)
+		// any input either decodes or is rejected with ErrShape, never panics
+		if _, err := Decode(b); err != nil && !errors.Is(err, ErrShape) {
+			t.Fatal(err)
+		}
+		if _, err := DecodeVelocity(b); err != nil && !errors.Is(err, ErrShape) {
+			t.Fatal(err)
+		}
 	})
 }

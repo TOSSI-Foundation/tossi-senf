@@ -138,8 +138,14 @@ func TestRadialJacobian(t *testing.T) {
 
 func TestWrap(t *testing.T) {
 	cases := []struct{ d, p, want float64 }{
-		{0, 10, 0}, {4.9, 10, 4.9}, {5, 10, -5}, {-5, 10, -5}, {-5.1, 10, 4.9},
-		{26, 10, -4}, {-26, 10, 4}, {37.47, 37.47, 0},
+		{0, 10, 0},
+		{4.9, 10, 4.9},
+		{5, 10, -5},
+		{-5, 10, -5},
+		{-5.1, 10, 4.9},
+		{26, 10, -4},
+		{-26, 10, 4},
+		{37.47, 37.47, 0},
 	}
 	for _, c := range cases {
 		if got := Wrap(c.d, c.p); math.Abs(got-c.want) > 1e-12 {

@@ -16,7 +16,6 @@ import (
 	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
 	"github.com/Shiva-Marshall/tossi-senf/internal/mat"
 	"github.com/Shiva-Marshall/tossi-senf/internal/stat"
-	"github.com/Shiva-Marshall/tossi-senf/internal/track"
 )
 
 // TRP is a sensing TRP as seen from the working frame.
@@ -275,7 +274,7 @@ func velocity(trps []TRP, members []Detection, pos geo.Vec3, p Params, vref *geo
 		}
 		z[i] = d.Vr
 		if vref != nil && t.Period > 0 {
-			z[i] = u.Dot(*vref) + track.Wrap(d.Vr-u.Dot(*vref), t.Period)
+			z[i] = u.Dot(*vref) + geo.Wrap(d.Vr-u.Dot(*vref), t.Period)
 		}
 	}
 	hth, err := mat.Cholesky(mat.Mul(h.T(), h))

@@ -15,20 +15,20 @@ import (
 
 // Shape types, TS 23.032 table 2a.
 const (
-	TypePoint                   = 0  // 0000
-	TypePointCircle             = 1  // 0001
-	TypePointEllipse            = 3  // 0011
-	TypePolygon                 = 5  // 0101
-	TypePointAltitude           = 8  // 1000
-	TypePointAltitudeEllipsoid  = 9  // 1001
-	TypeEllipsoidArc            = 10 // 1010
-	maxPolygonPoints            = 15
-	minPolygonPoints            = 3
-	latScale                    = 1 << 23
-	lonScale                    = 1 << 24
-	maxUncertaintyCode          = 127
-	horizontalC, horizontalX    = 10.0, 0.1
-	verticalC, verticalX        = 45.0, 0.025
+	TypePoint                  = 0  // 0000
+	TypePointCircle            = 1  // 0001
+	TypePointEllipse           = 3  // 0011
+	TypePolygon                = 5  // 0101
+	TypePointAltitude          = 8  // 1000
+	TypePointAltitudeEllipsoid = 9  // 1001
+	TypeEllipsoidArc           = 10 // 1010
+	maxPolygonPoints           = 15
+	minPolygonPoints           = 3
+	latScale                   = 1 << 23
+	lonScale                   = 1 << 24
+	maxUncertaintyCode         = 127
+	horizontalC, horizontalX   = 10.0, 0.1
+	verticalC, verticalX       = 45.0, 0.025
 )
 
 // Point is a WGS 84 latitude and longitude in degrees.
@@ -251,8 +251,10 @@ func Decode(b []byte) (Shape, error) {
 		return Shape{}, ErrShape
 	}
 	s := Shape{Type: int(b[0] >> 4)}
-	need := map[int]int{TypePoint: 7, TypePointCircle: 8, TypePointEllipse: 11,
-		TypePointAltitude: 9, TypePointAltitudeEllipsoid: 14}
+	need := map[int]int{
+		TypePoint: 7, TypePointCircle: 8, TypePointEllipse: 11,
+		TypePointAltitude: 9, TypePointAltitudeEllipsoid: 14,
+	}
 	switch s.Type {
 	case TypePolygon:
 		n := int(b[0] & 0x0f)

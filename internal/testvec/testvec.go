@@ -20,7 +20,7 @@ func Load(t testing.TB, name string, v any) {
 		t.Fatal(err)
 	}
 	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+		if _, statErr := os.Stat(filepath.Join(dir, "go.mod")); statErr == nil {
 			break
 		}
 		parent := filepath.Dir(dir)
