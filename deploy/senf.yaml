@@ -108,7 +108,7 @@ spec:
         runAsUser: 65532
       containers:
         - name: senf
-          image: tossi/senf:v0.1.0
+          image: tossi/senf:v0.2.0
           imagePullPolicy: IfNotPresent
           args: ["-config", "/etc/senf/senfcfg.yaml"]
           ports:

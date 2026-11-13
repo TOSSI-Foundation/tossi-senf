@@ -1,0 +1,97 @@
+# SPDX-FileCopyrightText: 2026 TOSSI Foundation
+# SPDX-License-Identifier: Apache-2.0
+#
+# OCUDU gNB (monolithic) with ZMQ radio for the SenF sensing agent in
+# standalone mode (no UE; the agent is both radio peers), with a test mode
+# UE loading the downlink. Based on LMF_Development/ran-test/gnb_zmq.yml.
+# Runs on the Docker macvlan gnbnet (172.20.0.0/24); AMF N2 at 192.168.1.113.
+
+gnb_id: 411
+gnb_id_bit_length: 22
+ran_node_name: tossi-senf-test-gnb
+
+cu_cp:
+  # Periodic RRC measurement reports of the serving cell (TS 38.331
+  # reportConfig periodical). OCUDU answers an on-demand NRPPa E-CID request
+  # from the UE's latest report and fails it without one.
+  mobility:
+    cells:
+      - nr_cell_id: 0x66C000      # gnb_id 411, 22 bit, cell 0
+        periodic_report_cfg_id: 1
+    report_configs:
+      - report_cfg_id: 1
+        report_type: periodical
+        report_interval_ms: 1024
+  # Keep the UE connected for location tests: srsUE (NR SA) cannot answer
+  # paging, so a release to CM-IDLE would end a positioning attempt.
+  inactivity_timer: 7200
+  amf:
+    addrs: 192.168.1.113
+    port: 38412
+    bind_addrs: 172.20.0.30
+    supported_tracking_areas:
+      - tac: 1
+        plmn_list:
+          - plmn: "00101"
+            tai_slice_support_list:
+              - sst: 1
+                sd: 66051          # 0x010203, the TOSSI Core default slice
+
+cu_up:
+  ngu:
+    socket:
+      - bind_addr: 172.20.0.30
+
+ru_sdr:
+  device_driver: zmq
+  device_args: tx_port=tcp://127.0.0.1:2000,rx_port=tcp://127.0.0.1:2001,base_srate=23.04e6
+  srate: 23.04
+  tx_gain: 75
+  rx_gain: 75
+
+cell_cfg:
+  dl_arfcn: 368500
+  band: 3
+  channel_bandwidth_MHz: 20
+  common_scs: 15
+  plmn: "00101"
+  tac: 1
+  pci: 1
+  slicing:
+    - sst: 1
+      sd: 66051
+  pdcch:
+    common:
+      ss0_index: 0
+      coreset0_index: 12
+    dedicated:
+      ss2_type: common
+      dci_format_0_1_and_1_1: false
+  prach:
+    prach_config_index: 1
+  pdsch:
+    mcs_table: qam64
+  pusch:
+    mcs_table: qam64
+
+log:
+  filename: /out/gnb.log
+  all_level: warning
+  ngap_level: debug
+  nrppa_level: debug
+  rrc_level: info
+
+pcap:
+  ngap_enable: true
+  ngap_filename: /out/gnb_ngap.pcap
+
+# Sensing agent standalone: no UE. A test mode UE keeps the PDSCH loaded
+# (full buffer) so the downlink carries a real, filled NR grid; its HARQs are
+# acknowledged automatically because the uplink is idle.
+test_mode:
+  test_ue:
+    rnti: 0x44
+    pdsch_active: true
+    pusch_active: false
+    cqi: 15
+    auto_ack_indication_delay: 4

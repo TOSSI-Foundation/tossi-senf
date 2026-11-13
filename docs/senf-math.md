@@ -745,6 +745,44 @@ Calibration (`tools/radareval`, 40 CPIs per range, one target, σ = -12.81 dBsm,
 
 These accuracies are for the LOS-only echo of 7.5. [NIST-M] reports metre-level single-TRP errors with the full TR 38.901 channel (multipath, background, NLOS), which this emulation does not generate.
 
+### 7.9 Time domain sensing on a real downlink (phase 7b)
+
+The sensing agent (`tools/sensagent`) stands between an OCUDU gNB with a ZMQ radio and the UE, or acts as both radio peers when the gNB runs a test mode UE. It takes the gNB's own downlink samples as the transmitted signal, so the waveform is real NR: SSB, PDCCH, PDSCH with DMRS, at 23.04 Msps, band n3, 20 MHz, 15 kHz. The steps (`internal/radar/td.go`):
+
+1. **Grid.** N = 1536, cyclic prefix 108 samples, and 120 for the first symbol of each half subframe (TS 38.211 5.3.1).
+   - The half subframe boundary is found by cyclic prefix correlation (van de Beek, Sandell, Börjesson, IEEE TSP 45(7) 1997).
+   - Check on a capture: the QAM amplitude rings of the PDSCH are sharp at that boundary and smeared 30 samples later.
+2. **Echo**, per target, in the time domain:
+
+       e[n] = x(n − τ(t_n) f_s) · exp(−j 2π f_c τ(t_n)),   τ = 2R/c
+
+   - The fractional delay uses a 32 tap Blackman windowed sinc. The interpolation point is p = n − d, so the filter is built for the fractional part of −d.
+   - The delay is held per block of 256 samples; the carrier phase is exact per sample.
+   - Inter-symbol interference for echoes beyond the prefix (about 700 m) and the Doppler inside a symbol are therefore physical.
+   - Check: inside the prefix, the demodulated echo over the transmitted value equals exp(−j2π f_k τ) to 2·10⁻⁴.
+3. **Amplitude.** The radar equation of 7.5 per RE, scaled so that a used RE carries P_t/N_SC. The receive steering is that of 7.5 (8 × 8 emulated array; OCUDU itself has one antenna). Thermal noise is drawn per RE in the frequency domain, which for white noise has the same distribution as noise added to the samples.
+4. **LS estimate on the used REs.** OCUDU's unused REs are digital zeros, more than 60 dB below the used ones, whose power differs by up to 10 dB by channel.
+5. **One subcarrier set for the whole CPI.** K is the set of subcarriers used by at least 98 % of the full symbols. Each symbol uses K, or K's even part on DMRS symbols (comb). A symbol covering less than a quarter of its set is dropped; one covering more keeps the part it has.
+   - Why this matters: for a target between range bins, the residual phase is linear in the subcarrier index, so its peak value depends on which subcarriers a symbol uses. The scheduler's slot periodic pattern then modulates the slow time and puts copies of every target at multiples of 1 kHz of Doppler, 81.4 m/s apart at 1842.5 MHz. The capture showed them 13 dB below the target before this rule.
+6. **Per symbol normalization.** Each symbol's range profile is scaled by the window weight of the whole carrier over that of its used REs.
+7. **Gap filling.** Dropped symbols are filled by linear interpolation in slow time, over gaps of up to 4 symbols. OCUDU leaves symbol 8 of every slot almost empty (12 PRB). The interpolated samples are estimates, not observations; at 50 m/s the Doppler phase moves 0.27 rad per symbol.
+8. **Processing.** The slow time is every OFDM symbol, T = 0.5 ms / 7, over a CPI of 512 symbols (36.6 ms). The chain is that of 7.6: notch, CFAR, local maximum, interpolation and angle FFT.
+9. **Sidelobe blanking** (Config.SidelobeDB = 15 dB, within two range resolutions, 15.7 m). A detection is dropped when a stronger detection lies within that range, or when any map cell or removed static power at nearby ranges does, whatever its Doppler.
+   - A target near zero radial velocity sits in the notch and is not detected, but its residual sidelobes are. On orbiting drones, which at times fly tangentially, these gave 10 to 130 false detections per CPI before this rule.
+   - Cost: weak targets within 16 m in range of a strong static reflector are blanked as well.
+
+Checks (2026-11-13):
+
+- **Unit tests:** FFT3 against numpy; the grid offset and demodulation on synthetic OFDM; the echo closed form; one moving target on synthetic OFDM.
+- **Replay of a 200 ms OCUDU capture** (`sensagent -replay`):
+  - one drone at 420 m: errors of 0.03 to 0.06 m in range, 0.02 m/s in velocity and under 0.08° in angle, against reported σ of 0.06 m, 0.016 m/s and 0.07°;
+  - no false detection in 4 of 5 CPIs;
+  - three orbiting drones: only the moving ones are detected, no false detections.
+- **Limits:**
+  - range resolution c/(2 · 19.08 MHz) = 7.9 m;
+  - velocity resolution 2.2 m/s;
+  - targets with |v_r| under about 3 m/s are removed with the static clutter.
+
 ## 8. Evaluation metrics  [TR 38.765 clause 4.1]
 
 Per drop (or per round in tracking tests), detections and true targets
