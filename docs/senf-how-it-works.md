@@ -82,9 +82,13 @@ AF ◀──notify: objects─── SenF ◀──SENSING REPORT──── gN
 ## What is proven so far
 
 - **Built and tested, steps 0 to 9.** Every step has unit tests, and the maths is checked against independent tools.
-- **On real SCTP and HTTP/2.** The binaries ran end to end on one host: SenF, emulated gNBs, the AF, and the TOSSI NRF and NEF. The emulated gNBs send Level C points computed from a true trajectory with the TR 38.765 / NIST error model.
-- **Accuracy.** The results meet the TR 38.765 UAV objectives against that truth (`evidence/ns-e2e-20261113`, `evidence/nef-e2e-20261113`).
+- **Two kinds of emulated gNB.** The binaries ran end to end on one host: SenF, emulated gNBs, the AF, and the TOSSI NRF and NEF. The gNBs come in two forms:
+  - Level C points from an error model calibrated to the NIST paper;
+  - the waveform level. Step 5 is computed: a PRS-structured sensing RS, the echoes at every resource element and antenna element, range-Doppler FFT, CFAR and angle FFT.
+- **Results.** Both forms meet the TR 38.765 UAV objectives against the truth, and the SenF's reported uncertainty matches the actual errors (`evidence/ns-e2e-20261113`, `evidence/nef-e2e-20261113`, `evidence/waveform-e2e-20261113`).
+- **Limit of the waveform emulation.** It uses a line-of-sight echo only, so its accuracy (centimetres) is better than a real channel will give.
 - **Not yet done:**
-  - a gNB that does the radar processing on real waveforms (phase 7);
+  - the same processing fed by a real gNB's downlink samples (OCUDU over ZMQ, phase 7b);
+  - a real radio;
   - a run in the lab core (phase 8, needs approval).
 - **Provisional.** The NsAP encoding and some event names are provisional: 3GPP has not published them yet (`docs/senf-plan.md` section 10).

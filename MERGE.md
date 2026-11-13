@@ -47,6 +47,7 @@ If the TOSSI Core branches have moved on since these bases, rebase onto them. Th
   - The stock SD-Core NRF does not know `SENF`. With it, keep `register: false`; the NEF and AFs then use the configured address (TS 23.137 5.2.1 allows local configuration).
 - **gNBs.**
   - Each gNB needs the SenF's Ns address and port, and must speak the provisional NsAP (`asn1/nsap-draft.asn`).
+  - It should give its TRP positions as the TS 38.455 9.2.49 high accuracy position. The TS 23.032 point (about 1 m steps) also works, but its quantization then dominates the accuracy.
   - 3GPP has not yet assigned the SCTP port or the PPID. Both ends configure them; the defaults are 38500 and PPID 0.
 - **Authorization.** The SenF's `authorization.afs` list is operator data (TS 23.137 table 5.1.2-1). Fill it per deployment.
 
@@ -67,8 +68,10 @@ If the TOSSI Core branches have moved on since these bases, rebase onto them. Th
   - the RFC 6902 examples for JSON Patch.
 - **NsAP.** All messages are byte for byte equal to pycrate, and random PDUs round trip. Decoder fuzzing found three faults; all were fixed.
 - **End to end on one host.** All on loopback, nothing in the lab:
-  - SenF with 7 emulated gNBs over SCTP, and the AF directly: 62 of 62 objects within 20 m of the truth, H90 1.54 m.
-  - AF through the NEF, with the TOSSI NRF and NEF and the SenF registered and discovered: 61 of 62, H90 1.30 m.
+  - SenF with 7 emulated gNBs over SCTP, and the AF directly: 64 of 64 objects within 20 m of the truth, H90 1.47 m.
+  - AF through the NEF, with the TOSSI NRF and NEF and the SenF registered and discovered: 62 of 62, H90 0.99 m.
+  - Waveform-level gNBs (21 TRPs, `fakegnb -waveform`): 164 of 164, H90 0.05 m with a LOS-only echo.
+  - In all three runs the truth falls inside the reported 68 % ellipse 57 % to 72 % of the time.
   - The TR 38.765 UAV objectives (table 4.2-1) are 10 m horizontal, 10 m vertical and 5 m/s velocity, at 90 %.
 - **Not done yet:**
   - a gNB doing the radar processing on real waveforms;

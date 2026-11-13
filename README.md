@@ -54,7 +54,8 @@ A gNB opens an SCTP association to the Ns port and runs Ns Setup. The SenF then 
 
 | Command | What |
 |---|---|
-| `tools/fakegnb` | emulated gNBs: each one does Ns Setup and answers SENSING REQUEST with Level C points of a simulated scene (UMa aerial, TR 38.901 / TR 38.765), with `-truth` for the true trajectories |
+| `tools/fakegnb` | emulated gNBs: each one does Ns Setup and answers SENSING REQUEST with Level C points of a simulated scene (UMa aerial, TR 38.901 / TR 38.765), with `-truth` for the true trajectories. With `-waveform` the points come from the waveform emulation of `internal/radar` instead of an error model |
+| `tools/radareval` | Monte Carlo of the waveform emulation: errors against the bounds, false alarm rate against the CFAR design |
 | `tools/af` | test AF: subscribes, prints and saves the notifications. Talks Nsenf directly, or the NEF API with `-nef` (TS 29.522 5.49) |
 | `tools/simeval` | Monte Carlo of the processing chain against the TR 38.765 objectives |
 | `tools/oracle` | Python generators of the test vectors (PROJ, scipy, sklearn, filterpy, pycrate) |
@@ -66,6 +67,7 @@ A gNB opens an SCTP association to the Ns port and runs Ns Setup. The SenF then 
 | `internal/geo`, `gad`, `mat`, `stat`, `assign`, `cluster` | WGS 84 / ECEF / ENU, TS 23.032 binary shapes, small linear algebra, chi-square, Hungarian assignment, DBSCAN |
 | `internal/fusion`, `track`, `metrics` | per-round fusion of Level C points, CV Kalman tracking with M-of-N, TR 38.765 metrics |
 | `internal/sim` | the evaluation scenario and error model |
+| `internal/radar` | gNB side of the waveform emulation (test tool): PRS-structured sensing RS (TS 38.211), echoes at every RE and receive element (TR 38.901 7.9), range-Doppler, CFAR, angle (docs/senf-math.md 7.4 to 7.8) |
 | `internal/models`, `service`, `area`, `expose`, `jsonpatch`, `auth`, `sbi` | Nsenf_SensingService |
 | `internal/aper`, `nsap`, `ns`, `nssource` | APER, NsAP messages, the SCTP endpoint, the Ns measurement source |
 | `internal/nrf`, `config` | NRF client, configuration |
@@ -77,9 +79,11 @@ A gNB opens an SCTP association to the Ns port and runs Ns Setup. The SenF then 
 - **Provisional event names.** In TS 29.545 V0.3.0 only `TIME_REACHED` and `AERIAL_OBJECT_COUNT_EXCEEDED` are named. The other sensing events (entering or leaving the area, crossing altitudes) use provisional names.
 - **Level C only.** The gNB sends sensing points. The NsAP coder also handles Level D (objects tracked by the gNB), but the processing uses only Level C.
 - **Accuracy.**
-  - Against the emulation, the TR 38.765 UAV objectives are met at 52 dBm.
-  - At 37 dBm the false alarm rate is 4.8 to 5.6 %, at the 5 % limit.
-  - Not yet measured on a real radio.
+  - Against both emulations, the TR 38.765 UAV objectives are met at 52 dBm: Level C points from an error model, and the waveform level.
+  - The reported uncertainty matches the errors: the truth falls inside the 68 % ellipse 57 % to 72 % of the time.
+  - At 37 dBm, with the error model, the false alarm rate is 4.8 to 5.6 %, at the 5 % limit.
+  - The waveform emulation has a LOS echo only. Not yet measured on a real radio.
+- **TRP positions.** A gNB should give its TRP positions as the TS 38.455 9.2.49 high accuracy position, which NsAP's TRPPosition CHOICE carries. With TS 23.032 points (about 1 m steps) the SenF accounts for the quantization, but the TRP position error then dominates the accuracy.
 - **TLS.** The SBI server and clients support https, but every test so far ran over h2c.
 
 Merge into TOSSI Core: `MERGE.md`.
