@@ -42,6 +42,8 @@ type Network struct {
 	// Waveform, when set, makes the points with the waveform emulation
 	// (internal/radar) instead of the Level C error model.
 	Waveform *radar.Config
+	// Bind is the local address of the SCTP associations (ns.Dial).
+	Bind string
 
 	mu      sync.Mutex
 	rng     *rand.Rand
@@ -88,7 +90,7 @@ func (n *Network) Run(ctx context.Context, addr string, port int) error {
 			id: nsap.GlobalGNBID{PLMN: [3]byte{0x00, 0xf1, 0x10}, ID: uint32(100 + k), Bits: 22},
 		}
 		g.log = n.Log.With("gnb", g.id.ID)
-		conn, err := ns.Dial(addr, port, 4)
+		conn, err := ns.Dial(addr, port, 4, n.Bind)
 		if err != nil {
 			return fmt.Errorf("fakegnb %d: %w", k, err)
 		}
@@ -96,7 +98,9 @@ func (n *Network) Run(ctx context.Context, addr string, port int) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := g.serve(ctx); err != nil && ctx.Err() == nil {
+			err := g.serve(ctx)
+			g.log.Info("fakegnb: association ended", "err", err)
+			if err != nil && ctx.Err() == nil {
 				errc <- err
 			}
 		}()

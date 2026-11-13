@@ -36,6 +36,7 @@ func main() {
 	seed := flag.Uint64("seed", 1, "seed")
 	calib := flag.String("calibration", "nist52", "nist52 or nist37")
 	truth := flag.String("truth", "", "file for the true positions (JSON lines)")
+	bind := flag.String("bind", "", "local address of the SCTP associations (needed through a NAT such as a Kubernetes Service)")
 	waveform := flag.Bool("waveform", false, "make the points with the waveform emulation (docs/senf-math.md 7.4 to 7.8) instead of the Level C error model")
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -47,6 +48,7 @@ func main() {
 	sc.DropTargets(rand.New(rand.NewPCG(*seed, 1)), *perSector, 500/1.7320508)
 	n := fakegnb.NewNetwork(sc, time.Now(), *seed, log)
 	n.PPID = uint32(*ppid)
+	n.Bind = *bind
 	if *waveform {
 		c := radar.Baseline()
 		c.TxPowerDBm = radio.TxPowerDBm

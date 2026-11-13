@@ -433,13 +433,25 @@ func (a *association) request(proc, meas int, m nsap.Message, timeout time.Durat
 // Dial is the gNB side of an association, for the fake gNB and tests. A
 // loopback peer is reached from the loopback address only (no multi-homing
 // over every local address).
-func Dial(addr string, port int, streams uint16) (*sctp.SCTPConn, error) {
+//
+// bind, when not empty, is the one local address of the association. Without
+// it a non-loopback association offers every local address (SCTP
+// multihoming), which a NAT in the path (a Kubernetes Service) breaks: the
+// peer aborts on the paths it cannot answer.
+func Dial(addr string, port int, streams uint16, bind string) (*sctp.SCTPConn, error) {
 	ip, err := net.ResolveIPAddr("ip", addr)
 	if err != nil {
 		return nil, err
 	}
 	var local *sctp.SCTPAddr
-	if ip.IP.IsLoopback() {
+	switch {
+	case bind != "":
+		lip, err := net.ResolveIPAddr("ip", bind)
+		if err != nil {
+			return nil, err
+		}
+		local = &sctp.SCTPAddr{IPAddrs: []net.IPAddr{*lip}}
+	case ip.IP.IsLoopback():
 		local = &sctp.SCTPAddr{IPAddrs: []net.IPAddr{*ip}}
 	}
 	return sctp.DialSCTPExt("sctp", local, &sctp.SCTPAddr{IPAddrs: []net.IPAddr{*ip}, Port: port},
