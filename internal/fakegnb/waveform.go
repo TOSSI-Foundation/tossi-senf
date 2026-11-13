@@ -95,7 +95,12 @@ func (n *Network) drive(ctx context.Context) {
 			}
 		}
 		began := time.Now()
-		pts := n.WaveformPoints(st, rng)
+		var pts []fusion.Point
+		if n.Points != nil {
+			pts, st = n.Points(st, rng)
+		} else {
+			pts = n.WaveformPoints(st, rng)
+		}
 		at := n.Start.Add(time.Duration(st * float64(time.Second)))
 		for _, m := range meas {
 			if err := m.g.send(nsap.SensingReport{MeasurementID: m.id, Results: m.g.resultsFrom(pts, at)}, 1); err != nil {

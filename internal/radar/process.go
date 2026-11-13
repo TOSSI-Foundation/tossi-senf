@@ -22,6 +22,7 @@ type Detection struct {
 	Az, Zen                    float64
 	SNR                        float64 // post processing SNR per element, linear
 	SigR, SigVr, SigAz, SigZen float64
+	power                      float64 // map power of the cell
 }
 
 // Cube holds the slow time range profiles of one CPI: X[u][n][o], first
@@ -30,12 +31,16 @@ type Detection struct {
 type Cube struct {
 	U, NBins, O int
 	X           [][][]complex64
+	// Static is the power the slow time mean removal took out of each range
+	// bin, in the units of the detection map: sum over elements of
+	// |mean|^2 (sum of the Doppler window)^2 (set by Doppler)
+	Static []float64
 }
 
 // RangeBins returns the FFT length over subcarriers and the number of
 // range bins kept (R <= RMax).
 func (c Config) RangeBins() (nr, nmax int) {
-	nr = NextPow2(c.NSC)
+	nr = NextPow2(c.NSC) * max(1, c.RangeOversample)
 	// bins up to RMax are tested; the CFAR window needs GuardR + TrainR more
 	nmax = int(2*c.RMax*float64(nr)*c.SCS()/geo.SpeedOfLight) + 1 + c.GuardR + c.TrainR
 	return nr, min(nmax, nr)
@@ -149,31 +154,62 @@ func (c Config) MeasureFrom(y [][][][]complex128) *Cube {
 // place (steps 4 and 5), and returns the detection map P[n][o'] (step 6).
 func (c Config) Doppler(cube *Cube) [][]float64 {
 	o := cube.O
-	f := NewFFT(o)
 	w := Hann(o)
-	buf := make([]complex128, o)
-	p := make([][]float64, cube.NBins)
-	for n := range p {
-		p[n] = make([]float64, o)
+	ws := 0.0
+	for _, v := range w {
+		ws += v
 	}
-	for u := 0; u < cube.U; u++ {
-		for n := 0; n < cube.NBins; n++ {
-			row := cube.X[u][n]
-			var mean complex128
-			for _, v := range row {
-				mean += complex128(v)
+	cube.Static = make([]float64, cube.NBins)
+	parts := make([][][]float64, chunks)
+	statics := make([][]float64, chunks)
+	var wg sync.WaitGroup
+	for ch := 0; ch < chunks; ch++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			f := NewFFT(o)
+			buf := make([]complex128, o)
+			p := make([][]float64, cube.NBins)
+			for n := range p {
+				p[n] = make([]float64, o)
 			}
-			mean /= complex(float64(o), 0)
-			for i, v := range row {
-				buf[i] = (complex128(v) - mean) * complex(w[i], 0)
+			st := make([]float64, cube.NBins)
+			for u := ch; u < cube.U; u += chunks {
+				for n := 0; n < cube.NBins; n++ {
+					row := cube.X[u][n]
+					var mean complex128
+					for _, v := range row {
+						mean += complex128(v)
+					}
+					mean /= complex(float64(o), 0)
+					st[n] += (real(mean)*real(mean) + imag(mean)*imag(mean)) * ws * ws
+					for i, v := range row {
+						buf[i] = (complex128(v) - mean) * complex(w[i], 0)
+					}
+					f.Forward(buf)
+					// fftshift: o' = nu + O/2
+					for i := 0; i < o; i++ {
+						v := buf[(i+o/2)%o]
+						row[i] = complex64(v)
+						p[n][i] += real(v)*real(v) + imag(v)*imag(v)
+					}
+				}
 			}
-			f.Forward(buf)
-			// fftshift: o' = nu + O/2
-			for i := 0; i < o; i++ {
-				v := buf[(i+o/2)%o]
-				row[i] = complex64(v)
-				p[n][i] += real(v)*real(v) + imag(v)*imag(v)
+			parts[ch], statics[ch] = p, st
+		}()
+	}
+	wg.Wait()
+	p := parts[0]
+	for ch := 1; ch < chunks; ch++ {
+		for n := range p {
+			for i := range p[n] {
+				p[n][i] += parts[ch][n][i]
 			}
+		}
+	}
+	for ch := 0; ch < chunks; ch++ {
+		for n, v := range statics[ch] {
+			cube.Static[n] += v
 		}
 	}
 	return p
@@ -357,7 +393,7 @@ func (c Config) Detect(t TRP, cube *Cube) []Detection {
 		}
 		dn := interp(p[k.n-1][k.d], v, p[k.n+1][k.d])
 		dd := interp(p[k.n][(k.d+o-1)%o], v, p[k.n][(k.d+1)%o])
-		det := Detection{RangeBin: float64(k.n) + dn, DopplerBin: float64(k.d-o/2) + dd, SNR: rho}
+		det := Detection{RangeBin: float64(k.n) + dn, DopplerBin: float64(k.d-o/2) + dd, SNR: rho, power: v}
 		det.Range = det.RangeBin * binR
 		det.Vr = geo.Wrap(-lam*det.DopplerBin/(2*oo*c.Trs()), c.Period())
 		for u := range snap {
@@ -381,6 +417,49 @@ func (c Config) Detect(t TRP, cube *Cube) []Detection {
 		det.SigAz = math.Max(c.SigmaFactorA*sPhi, c.FloorA)
 		det.SigZen = math.Max(c.SigmaFactorA*sTheta, c.FloorA)
 		out = append(out, det)
+	}
+	// strongest map cell per range bin over every Doppler bin, the notch
+	// included (a target near zero velocity is not tested but its
+	// sidelobes are)
+	peak := make([]float64, len(p))
+	for n, row := range p {
+		for _, v := range row {
+			peak[n] = math.Max(peak[n], v)
+		}
+		peak[n] = math.Max(peak[n], cube.Static[n])
+	}
+	return c.blank(out, peak, binR)
+}
+
+// blank applies the sidelobe suppression of Config.SidelobeDB: a detection
+// is dropped when a stronger detection, or any map cell or removed static
+// power (peak, per range bin) at least SidelobeDB stronger, lies within
+// SidelobeRange. A slow target in or near the zero Doppler notch is not
+// detected but leaves residual peaks around it in range, over Doppler.
+func (c Config) blank(dets []Detection, static []float64, binR float64) []Detection {
+	if c.SidelobeDB <= 0 || len(dets) == 0 {
+		return dets
+	}
+	f := math.Pow(10, c.SidelobeDB/10)
+	out := dets[:0:0]
+	for i, d := range dets {
+		weak := false
+		for j, e := range dets {
+			if i != j && e.SNR >= f*d.SNR && math.Abs(e.Range-d.Range) <= c.SidelobeRange {
+				weak = true
+				break
+			}
+		}
+		lo := max(0, int(math.Floor((d.Range-c.SidelobeRange)/binR)))
+		hi := min(len(static)-1, int(math.Ceil((d.Range+c.SidelobeRange)/binR)))
+		for n := lo; n <= hi && !weak; n++ {
+			if static[n] >= f*d.power {
+				weak = true
+			}
+		}
+		if !weak {
+			out = append(out, d)
+		}
 	}
 	return out
 }

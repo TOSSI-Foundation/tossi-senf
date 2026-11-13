@@ -12,6 +12,9 @@ import (
 
 const deg = math.Pi / 180
 
+// Deg is one degree in radians.
+const Deg = deg
+
 // Config is one TRP's sensing configuration (docs/senf-math.md 7.4 to 7.8).
 type Config struct {
 	Fc            float64 // carrier, Hz
@@ -23,6 +26,19 @@ type Config struct {
 	SequenceID    int     // dl-PRS-SequenceID
 	OccasionSlots int     // slots between occasions (T_rs = OccasionSlots slot lengths)
 	Occasions     int     // occasions per CPI (a power of two)
+	// SlowTime, when set, is the slow time spacing in seconds instead of
+	// OccasionSlots slots (the time domain sensing of 7.9 uses every OFDM
+	// symbol: the mean symbol time)
+	SlowTime float64
+	// RangeOversample multiplies the range FFT length (next power of two of
+	// NSC); 0 or 1: none
+	RangeOversample int
+	// SidelobeDB, when positive, drops a detection that has one at least
+	// that many dB stronger within SidelobeRange metres, at any Doppler
+	// (the dominant lobe suppression of [NIST-M] IV-E, here for the
+	// residual Doppler and range sidelobes of a strong target)
+	SidelobeDB    float64
+	SidelobeRange float64
 
 	TxPowerDBm    float64
 	ElementGainDB float64 // maximum element gain, dBi (TR 38.901 table 7.3-1: 8)
@@ -74,7 +90,12 @@ func (c Config) Lambda() float64 { return geo.SpeedOfLight / c.Fc }
 func (c Config) SlotLen() float64 { return math.Ldexp(1e-3, -c.Mu) }
 
 // Trs returns the occasion spacing, s.
-func (c Config) Trs() float64 { return float64(c.OccasionSlots) * c.SlotLen() }
+func (c Config) Trs() float64 {
+	if c.SlowTime > 0 {
+		return c.SlowTime
+	}
+	return float64(c.OccasionSlots) * c.SlotLen()
+}
 
 // CPI returns the coherent processing interval, s.
 func (c Config) CPI() float64 { return float64(c.Occasions) * c.Trs() }

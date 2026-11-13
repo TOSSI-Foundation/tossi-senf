@@ -36,4 +36,11 @@ for n in (1, 2, 8, 64, 4096):
     i = np.fft.ifft(x) * n
     fft.append({'n': n, 'xr': x.real.tolist(), 'xi': x.imag.tolist(), 'fr': f.real.tolist(), 'fi': f.imag.tolist(),
                 'ir': i.real.tolist(), 'ii': i.imag.tolist()})
-write('radar', {'prs': prs, 'fft': fft}, __file__)
+fft3 = []
+for n in (3, 6, 24, 1536):
+    x = rng.standard_normal(n) + 1j * rng.standard_normal(n)
+    f = np.fft.fft(x)
+    i = np.fft.ifft(x) * n
+    fft3.append({'n': n, 'xr': x.real.tolist(), 'xi': x.imag.tolist(), 'fr': f.real.tolist(), 'fi': f.imag.tolist(),
+                 'ir': i.real.tolist(), 'ii': i.imag.tolist()})
+write('radar', {'prs': prs, 'fft': fft, 'fft3': fft3}, __file__)

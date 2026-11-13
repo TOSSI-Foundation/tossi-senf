@@ -22,6 +22,10 @@ func NewFFT(n int) *FFT {
 	if n < 1 || n&(n-1) != 0 {
 		panic("radar: FFT length must be a power of two")
 	}
+	return newPow2(n)
+}
+
+func newPow2(n int) *FFT {
 	f := &FFT{n: n, fwd: make([]complex128, max(n-1, 0)), inv: make([]complex128, max(n-1, 0)), rev: make([]int, n)}
 	for size := 2; size <= n; size <<= 1 {
 		off := size/2 - 1
@@ -98,4 +102,61 @@ func Hann(n int) []float64 {
 		w[k] = 0.5 - 0.5*math.Cos(2*math.Pi*float64(k)/float64(n-1))
 	}
 	return w
+}
+
+// FFT3 is an FFT of length 3 * 2^k (the OFDM sizes of 15 kHz numerology at
+// 23.04 Msps, 1536): one radix-3 step on three power of two transforms,
+// X[k] = sum_{r<3} W_N^(r k) F_r[k mod M], M = N/3, F_r the transform of
+// x[3m + r]. Unscaled like FFT.
+type FFT3 struct {
+	n, m     int
+	sub      *FFT
+	fwd, inv []complex128 // W_N^j, j < n
+	bufs     [3][]complex128
+}
+
+// NewFFT3 returns the plan for length n = 3 * 2^k.
+func NewFFT3(n int) *FFT3 {
+	if n%3 != 0 || (n/3)&(n/3-1) != 0 {
+		panic("radar: FFT3 length must be 3 times a power of two")
+	}
+	f := &FFT3{n: n, m: n / 3, sub: newPow2(n / 3), fwd: make([]complex128, n), inv: make([]complex128, n)}
+	for j := range f.fwd {
+		s, c := math.Sincos(-2 * math.Pi * float64(j) / float64(n))
+		f.fwd[j], f.inv[j] = complex(c, s), complex(c, -s)
+	}
+	for r := range f.bufs {
+		f.bufs[r] = make([]complex128, f.m)
+	}
+	return f
+}
+
+// Len returns the transform length.
+func (f *FFT3) Len() int { return f.n }
+
+// Forward transforms x in place with exp(-j...).
+func (f *FFT3) Forward(x []complex128) { f.run(x, false) }
+
+// Inverse transforms x in place with exp(+j...), without the 1/N factor.
+func (f *FFT3) Inverse(x []complex128) { f.run(x, true) }
+
+func (f *FFT3) run(x []complex128, inverse bool) {
+	if len(x) != f.n {
+		panic("radar: FFT3 input length")
+	}
+	tw := f.fwd
+	for r := 0; r < 3; r++ {
+		b := f.bufs[r]
+		for m := range b {
+			b[m] = x[3*m+r]
+		}
+		f.sub.run(b, inverse)
+	}
+	if inverse {
+		tw = f.inv
+	}
+	for k := 0; k < f.n; k++ {
+		km := k % f.m
+		x[k] = f.bufs[0][km] + tw[k%f.n]*f.bufs[1][km] + tw[(2*k)%f.n]*f.bufs[2][km]
+	}
 }

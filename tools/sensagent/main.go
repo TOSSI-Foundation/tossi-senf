@@ -1,0 +1,142 @@
+// SPDX-FileCopyrightText: 2026 TOSSI Foundation
+// SPDX-License-Identifier: Apache-2.0
+
+// Command sensagent is the waveform level sensing agent next to an OCUDU
+// gNB with a ZMQ radio (docs/senf-plan.md phase 7b): it relays the gNB's
+// downlink samples to the UE and uses them as the transmitted sensing
+// waveform.
+package main
+
+import (
+	"context"
+	"encoding/binary"
+	"flag"
+	"log/slog"
+	"math"
+	"os"
+	"os/signal"
+	"runtime/pprof"
+	"time"
+
+	"github.com/Shiva-Marshall/tossi-senf/internal/fakegnb"
+	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
+	"github.com/Shiva-Marshall/tossi-senf/internal/radar"
+)
+
+func main() {
+	listen := flag.String("listen", "tcp://127.0.0.1:2100", "ZMQ address the UE's rx_port connects to")
+	gnb := flag.String("gnb", "tcp://127.0.0.1:2000", "the gNB's ZMQ tx_port")
+	capture := flag.String("capture", "", "write this many relayed samples (see -samples) to the file as complex float32, then keep relaying")
+	samples := flag.Int("samples", 23040*200, "samples to capture (default 200 ms at 23.04 Msps)")
+	cpuprof := flag.String("cpuprofile", "", "write a CPU profile of -replay to this file")
+	replayFile := flag.String("replay", "", "run one CPI of time domain sensing on this capture (complex float32) and exit")
+	skip := flag.Float64("skip", 0.05, "seconds into the capture for -replay")
+	atT := flag.Float64("at", 0, "radio time of the drones' positions for -replay with -targets")
+	ovs := flag.Int("ovs", 0, "range oversampling for -replay (0: the configuration's)")
+	senf := flag.String("senf", "", "SenF Ns address: sense the relayed downlink and report to the SenF over Ns")
+	port := flag.Int("port", 38500, "SenF Ns SCTP port")
+	bind := flag.String("bind", "", "local address of the SCTP association")
+	lat := flag.Float64("lat", 52.520008, "cell latitude (the lab ZMQ test cell)")
+	lon := flag.Float64("lon", 13.404954, "cell longitude")
+	height := flag.Float64("height", 25, "antenna height above the ellipsoid, m")
+	bearing := flag.Float64("bearing", 0, "sector boresight, degrees counter clockwise from North")
+	drones := flag.Int("targets", 3, "emulated drones in the sector")
+	seed := flag.Uint64("seed", 1, "seed")
+	truth := flag.String("truth", "", "file for the true drone states (JSON lines)")
+	alone := flag.String("standalone", "", "no UE: serve the gNB's uplink on this address (its rx_port) and pull the downlink from -gnb")
+	flag.Parse()
+	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	if *replayFile != "" {
+		if *cpuprof != "" {
+			pf, perr := os.Create(*cpuprof)
+			if perr == nil && pprof.StartCPUProfile(pf) == nil {
+				defer pprof.StopCPUProfile()
+			}
+		}
+		if err := replay(*replayFile, *skip, 1, *ovs, *drones, *atT); err != nil {
+			log.Error("replay", "err", err)
+		}
+		return
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	type runner interface {
+		run(context.Context, func([]complex64)) error
+		close()
+	}
+	var t runner
+	var err error
+	if *alone != "" {
+		t, err = newStandalone(ctx, *gnb, *alone)
+	} else {
+		t, err = newTap(ctx, *listen, *gnb)
+	}
+	if err != nil {
+		log.Error("radio link", "err", err)
+		os.Exit(1)
+	}
+	defer t.close()
+	var f *os.File
+	if *capture != "" {
+		if f, err = os.Create(*capture); err != nil {
+			log.Error("capture", "err", err)
+			os.Exit(1)
+		}
+		defer f.Close()
+	}
+	total, msgs := 0, 0
+	start := time.Now()
+	var rg *ring
+	if *senf != "" {
+		rg = newRing(int(0.5 * 23.04e6))
+		cfg := radar.TDBaseline()
+		c := newCell(geo.Geodetic{Lat: *lat, Lon: *lon, H: *height}, *bearing*radar.Deg, *drones, *seed, cfg)
+		c.ring, c.log = rg, log
+		n := fakegnb.NewNetwork(c.sc, start, *seed, log)
+		n.Waveform, n.Points, n.Bind = &cfg, c.points, *bind
+		n.IDBase, n.NamePrefix = 411, "ocudu-zmq-sensing"
+		if *truth != "" {
+			go writeTruth(ctx, c, start, *truth, log)
+		}
+		go func() {
+			if err := n.Run(ctx, *senf, *port); err != nil && ctx.Err() == nil {
+				log.Error("Ns", "err", err)
+			}
+		}()
+		log.Info("sensing agent", "gnb_id", 411, "cell", c.at, "drones", len(c.drones), "senf", *senf)
+	}
+	relayed := int64(0)
+	sink := func(x []complex64) {
+		msgs++
+		if rg != nil {
+			rg.push(x)
+			// pace the radio to real time: radio time = wall time since start
+			relayed += int64(len(x))
+			if d := time.Until(start.Add(time.Duration(float64(relayed) / 23.04e6 * float64(time.Second)))); d > 0 {
+				time.Sleep(d)
+			}
+		}
+		if msgs == 1 {
+			log.Info("first samples from the gNB", "per_message", len(x))
+		}
+		if f != nil && total < *samples {
+			n := min(len(x), *samples-total)
+			b := make([]byte, 8*n)
+			for i := 0; i < n; i++ {
+				binary.LittleEndian.PutUint32(b[8*i:], math.Float32bits(real(x[i])))
+				binary.LittleEndian.PutUint32(b[8*i+4:], math.Float32bits(imag(x[i])))
+			}
+			if _, err := f.Write(b); err != nil {
+				log.Error("capture write", "err", err)
+			}
+			if total += n; total >= *samples {
+				log.Info("capture written", "samples", total, "messages", msgs)
+			}
+		}
+	}
+	log.Info("radio link running", "standalone", *alone, "ue", *listen, "gnb", *gnb)
+	if err := t.run(ctx, sink); err != nil && ctx.Err() == nil {
+		log.Error("tap stopped", "err", err)
+		os.Exit(1)
+	}
+}

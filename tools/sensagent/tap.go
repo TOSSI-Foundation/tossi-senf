@@ -1,0 +1,165 @@
+// SPDX-FileCopyrightText: 2026 TOSSI Foundation
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"context"
+	"encoding/binary"
+	"fmt"
+	"math"
+	"sync"
+
+	"github.com/go-zeromq/zmq4"
+)
+
+// tap relays the downlink of an OCUDU gNB with a ZMQ radio to the UE and
+// hands every relayed sample to sink. The ZMQ radio is a REQ/REP pair per
+// direction: the receiver (UE) sends a request, the transmitter (gNB)
+// answers with interleaved little endian float32 I/Q. The tap binds a REP
+// socket for the UE (its rx_port points here) and connects a REQ socket to
+// the gNB's tx_port, so the UE gets exactly the gNB's samples, in order.
+type tap struct {
+	ue, gnb zmq4.Socket
+}
+
+func newTap(ctx context.Context, listen, gnb string) (*tap, error) {
+	t := &tap{ue: zmq4.NewRep(ctx), gnb: zmq4.NewReq(ctx)}
+	if err := t.ue.Listen(listen); err != nil {
+		return nil, fmt.Errorf("tap listen %s: %w", listen, err)
+	}
+	if err := t.gnb.Dial(gnb); err != nil {
+		return nil, fmt.Errorf("tap dial %s: %w", gnb, err)
+	}
+	return t, nil
+}
+
+func (t *tap) close() {
+	_ = t.ue.Close()
+	_ = t.gnb.Close()
+}
+
+// run relays until ctx ends or a socket fails.
+func (t *tap) run(ctx context.Context, sink func([]complex64)) error {
+	for ctx.Err() == nil {
+		req, err := t.ue.Recv()
+		if err != nil {
+			return fmt.Errorf("from UE: %w", err)
+		}
+		if err = t.gnb.Send(req); err != nil {
+			return fmt.Errorf("to gNB: %w", err)
+		}
+		rep, err := t.gnb.Recv()
+		if err != nil {
+			return fmt.Errorf("from gNB: %w", err)
+		}
+		if err := t.ue.Send(rep); err != nil {
+			return fmt.Errorf("to UE: %w", err)
+		}
+		if sink != nil {
+			sink(decodeIQ(rep.Bytes()))
+		}
+	}
+	return ctx.Err()
+}
+
+// decodeIQ reads interleaved little endian float32 I/Q.
+func decodeIQ(b []byte) []complex64 {
+	out := make([]complex64, len(b)/8)
+	for i := range out {
+		re := math.Float32frombits(binary.LittleEndian.Uint32(b[8*i:]))
+		im := math.Float32frombits(binary.LittleEndian.Uint32(b[8*i+4:]))
+		out[i] = complex(re, im)
+	}
+	return out
+}
+
+// standalone stands in for both radio peers of a gNB that runs without a
+// UE (OCUDU test mode): it requests the downlink from the gNB's tx_port and
+// answers the gNB's uplink requests on rxListen with idle samples (zeros),
+// so the gNB's sample clock keeps running.
+type standalone struct {
+	dl zmq4.Socket // REQ to the gNB's tx_port
+	ul zmq4.Socket // REP for the gNB's rx_port
+}
+
+func newStandalone(ctx context.Context, gnbTx, rxListen string) (*standalone, error) {
+	s := &standalone{dl: zmq4.NewReq(ctx), ul: zmq4.NewRep(ctx)}
+	if err := s.ul.Listen(rxListen); err != nil {
+		return nil, fmt.Errorf("uplink listen %s: %w", rxListen, err)
+	}
+	if err := s.dl.Dial(gnbTx); err != nil {
+		return nil, fmt.Errorf("downlink dial %s: %w", gnbTx, err)
+	}
+	return s, nil
+}
+
+func (s *standalone) close() {
+	_ = s.dl.Close()
+	_ = s.ul.Close()
+}
+
+// lead is how far, in samples, the idle uplink may run ahead of the
+// downlink: the gNB reads its receive block before it sends the matching
+// transmit block, so the uplink must lead, by a bounded amount (4 ms).
+const lead = 4 * 23040
+
+// run pulls the downlink into sink and serves idle uplink paced by it: the
+// uplink sample count never exceeds the downlink count plus lead, so the
+// gNB's receive side neither starves nor overflows.
+func (s *standalone) run(ctx context.Context, sink func([]complex64)) error {
+	errc := make(chan error, 2)
+	var mu sync.Mutex
+	cond := sync.NewCond(&mu)
+	var dlTotal, ulTotal int
+	go func() {
+		<-ctx.Done()
+		cond.Broadcast()
+	}()
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := s.ul.Recv(); err != nil {
+				errc <- fmt.Errorf("uplink request: %w", err)
+				return
+			}
+			mu.Lock()
+			for dlTotal+lead-ulTotal <= 0 && ctx.Err() == nil {
+				cond.Wait()
+			}
+			n := min(23040, dlTotal+lead-ulTotal)
+			ulTotal += n
+			mu.Unlock()
+			if err := s.ul.Send(zmq4.NewMsg(make([]byte, 8*n))); err != nil {
+				errc <- fmt.Errorf("uplink answer: %w", err)
+				return
+			}
+		}
+	}()
+	go func() {
+		for ctx.Err() == nil {
+			if err := s.dl.Send(zmq4.NewMsg([]byte{0})); err != nil {
+				errc <- fmt.Errorf("downlink request: %w", err)
+				return
+			}
+			rep, err := s.dl.Recv()
+			if err != nil {
+				errc <- fmt.Errorf("downlink: %w", err)
+				return
+			}
+			x := decodeIQ(rep.Bytes())
+			mu.Lock()
+			dlTotal += len(x)
+			mu.Unlock()
+			cond.Broadcast()
+			if sink != nil {
+				sink(x)
+			}
+		}
+	}()
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}

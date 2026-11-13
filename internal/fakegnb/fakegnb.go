@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
 	"github.com/Shiva-Marshall/tossi-senf/internal/gad"
 	"github.com/Shiva-Marshall/tossi-senf/internal/ns"
 	"github.com/Shiva-Marshall/tossi-senf/internal/nsap"
@@ -44,6 +45,16 @@ type Network struct {
 	Waveform *radar.Config
 	// Bind is the local address of the SCTP associations (ns.Dial).
 	Bind string
+	// IDBase is the gNB ID of the first site (default 100); NamePrefix the
+	// start of the gNB names (default fake-gnb).
+	IDBase     int
+	NamePrefix string
+	// Points, when set, makes the points of a round instead of the
+	// scenario's models (waveform mode, used by the sensing agent on a real
+	// downlink): st is the scenario time asked for; it returns the points
+	// and the scenario time of the CPI centre it used, which stamps the
+	// report (the latest CPI when processing is slower than real time).
+	Points func(st float64, rng *rand.Rand) ([]fusion.Point, float64)
 
 	mu      sync.Mutex
 	rng     *rand.Rand
@@ -87,7 +98,7 @@ func (n *Network) Run(ctx context.Context, addr string, port int) error {
 	for k, trps := range n.Sites() {
 		g := &gnb{
 			net: n, index: k, trps: trps, meas: map[int]chan struct{}{},
-			id: nsap.GlobalGNBID{PLMN: [3]byte{0x00, 0xf1, 0x10}, ID: uint32(100 + k), Bits: 22},
+			id: nsap.GlobalGNBID{PLMN: [3]byte{0x00, 0xf1, 0x10}, ID: uint32(n.idBase() + k), Bits: 22},
 		}
 		g.log = n.Log.With("gnb", g.id.ID)
 		conn, err := ns.Dial(addr, port, 4, n.Bind)
@@ -143,7 +154,7 @@ func (g *gnb) sendOrLog(m nsap.Message, stream uint16) {
 func (g *gnb) setup() nsap.NsSetupRequest {
 	sc := g.net.Scenario
 	site := sc.Sites[g.trps[0]]
-	name := nsap.Name{Printable: fmt.Sprintf("fake-gnb-%d", g.id.ID)}
+	name := nsap.Name{Printable: fmt.Sprintf("%s-%d", g.net.namePrefix(), g.id.ID)}
 	area := nsap.Area{
 		Circle:   &nsap.Circle{Reference: gad.EncodePoint(gad.Point{Lat: site.At.Lat, Lon: site.At.Lon}), Radius: int(math.Ceil(g.net.CoverageRadius / 50))},
 		Altitude: &nsap.AltitudeRange{Higher: 1000, Lower: -100},
@@ -303,4 +314,18 @@ func (g *gnb) results(now time.Time) nsap.Results {
 		out.TRPs = append(out.TRPs, nsap.TRPMeasurement{TRPID: j + 1, Time: ts, Ports: []nsap.PortPoints{{Port: 0, Points: mine}}})
 	}
 	return out
+}
+
+func (n *Network) idBase() int {
+	if n.IDBase > 0 {
+		return n.IDBase
+	}
+	return 100
+}
+
+func (n *Network) namePrefix() string {
+	if n.NamePrefix != "" {
+		return n.NamePrefix
+	}
+	return "fake-gnb"
 }
