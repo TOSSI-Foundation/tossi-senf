@@ -561,22 +561,182 @@ The reported standard deviations are the ones used to draw the errors, so
 the SenF's covariances are consistent with the data (the realistic case of
 a mismatch is tested separately by scaling the reported values).
 
-### 7.4 OFDM radar processing  [NIST-M IV, BRAUN III-A]
+### 7.4 Sensing reference signal  [TS 38.211 5.2.1, 7.4.1.7.2, 7.4.1.7.3; TR 38.765 6.2]
 
-For the waveform emulator only:
+The Rel-20 sensing RS is not specified. TR 38.765 6.2 leaves its RE mapping, the CPI and the processing to each company. The waveform emulator (phase 7) uses the downlink PRS sequence and comb mapping, as [NIST-M] does, with the occasion spacing as a parameter.
 
-1. LS channel estimate per resource element: ĝ = y s* / |s|² / sqrt(P).
-2. Range profile: windowed IFFT over subcarriers, bin n is R = n c /
-   (2 N_R Δf).
-3. Slow-time mean removal per range bin (static clutter).
-4. Doppler: windowed FFT over occasions, bin ν is v_r = -λ ν / (2 N_D
-   T_rs) with the sign of 3.2.
-5. Non-coherent sum over receive streams, 2D CA-CFAR (7.2), local maximum
-   suppression.
-6. Angle: 2D FFT over the URA snapshot (half wavelength spacing) or a
-   Bartlett scan P(φ, θ) = |a(φ, θ)' X|².
-7. Report each detection as a Level C point (R, φ, θ, v_r, power,
-   confidence).
+- **Gold sequence (5.2.1).** N_C = 1600; x1(0) = 1 and x1(n) = 0 for n = 1..30; x2 is initialised from c_init = Σ x2(i) 2^i.
+
+      x1(n+31) = (x1(n+3) + x1(n)) mod 2
+      x2(n+31) = (x2(n+3) + x2(n+2) + x2(n+1) + x2(n)) mod 2
+      c(n)     = (x1(n+N_C) + x2(n+N_C)) mod 2
+
+- **Sequence (7.4.1.7.2).**
+
+      r(m) = (1 - 2 c(2m)) / √2 + j (1 - 2 c(2m+1)) / √2
+      c_init = (2^22 ⌊n_ID/1024⌋ + 2^10 (14 n_s + l + 1)(2 (n_ID mod 1024) + 1) + (n_ID mod 1024)) mod 2^31
+
+  - n_ID = dl-PRS-SequenceID (0..4095);
+  - n_s is the slot in the frame;
+  - l is the symbol in the slot.
+- **Mapping (7.4.1.7.3).**
+
+      a(k, l) = β r(m)
+      k = m K + ((k_offset + k'(l - l_start)) mod K)
+
+  - k' comes from table 7.4.1.7.3-1 (K = 2: 0, 1, 0, 1, ...).
+  - k = 0 is the lowest subcarrier of the carrier; Point A is taken at the carrier edge.
+  - With L = K symbols per occasion, every subcarrier is used once per occasion, so destaggering gives the full band.
+- **Default parameters.** μ = 1 (30 kHz), 273 PRB (3276 subcarriers), K = 2, L = 2, l_start = 0. One occasion every T_rs = 0.5 ms (one slot, the phase 1a scenario value), and 128 occasions per CPI.
+  - The slot timing of 7.4.1.7.4 (T_per of at least 8 slots at μ = 1, repetition factor up to 32) is not followed: the sensing RS timing is open in Rel-20.
+- **Symbol timing.** Symbol l of slot n_s starts at:
+
+      t = n_s T_slot + Σ_{i<l} T_sym,i
+      T_sym,i = (2048 + 144) κ 2^-μ T_c,   plus 16 κ T_c for the first symbol of each half subframe
+      κ T_c = 1/(480000·4096) · 64 s
+
+  The emulator uses these times for the echo phase. The processing treats the symbols of one occasion as simultaneous, as [NIST-M] does.
+- **Power.** Energy per RE is P_RE = β² P_t / N_sc, with β = 1 by default: the full carrier power spread over all subcarriers, no comb boost.
+
+Check:
+
+- c(n) and r(m) against py3gpp `nrPRBS` and `nrSymbolModulate('QPSK')`;
+- c_init worked by hand for two cases;
+- the mapping covers each subcarrier exactly once per occasion.
+
+### 7.5 Echo model  [TR 38.901 7.9.4.1 eqs. 7.9.4-4 and 7.9.4-14, LOS path; 7.3; 7.9.2.1; BRAUN-T eq. 3.17]
+
+For receive element u, subcarrier k and symbol time t, with targets h:
+
+    y_u(k, t) = a(k, t) Σ_h A_h g_h a_u(φ'_h, θ'_h) exp(-j 2π f_k τ_h(t)) exp(j ϕ_h) + n_u(k, t)
+
+- **Frequency.** f_k = f_c + (k - N_sc/2) Δf is the absolute subcarrier frequency.
+- **Delay.** τ_h(t) = 2 R_h(t) / c, with the target position updated at every symbol time. This gives the Doppler (f_D = -2 v_r/λ, 3.2), the range migration over the CPI, and the phase step between the symbols of an occasion, with no separate Doppler term.
+- **Amplitude.** For the LOS-LOS path of 7.9.4-14 with free space loss on both links, A_h² is the radar equation of 7.1 per RE:
+
+      A_h² = P_RE · λ² σ_h / ((4π)³ R_h⁴)
+
+  with σ_h = σ_M σ_D σ_S (7.9.2.1): σ_D = 1, and σ_S log-normal with 3.74 dB, drawn once per CPI ("unchanged until updated").
+- **Antenna gain.** g_h² = G_e(θ', φ')² is the TR 38.901 table 7.3-1 element pattern (8 dBi maximum) on transmit and receive.
+  - Transmit is quasi-omni: one element pattern, no array gain, as in [NIST-M].
+  - The receive array gain comes from the processing.
+- **Steering.**
+
+      a_u = exp(j 2π r̂' · d_u / λ)
+      r̂' = (sin θ' cos φ', sin θ' sin φ', cos θ')     (7.9.4-9)
+
+  The element of row n_v and column n_h sits at d_u = (0, n_h d_H λ, n_v d_V λ): a panel in the LCS y-z plane, boresight along x' (TR 38.901 7.3). The LCS is the TRP orientation of 1.6, with downtilt 0 (TR 38.765 Annex A: mechanical tilt to the horizon).
+- **Phase.** ϕ_h is uniform, once per CPI.
+- **Noise.** n_u is CN(0, σ²) with σ² = k T_0 Δf F (k T_0 = -174 dBm/Hz; F the noise figure), times (1 + 10^{X/10}) when the residual self-interference of TR 38.765 6.2 is on. X = -∞ by default.
+- **Not modelled:**
+  - the NLOS-coupled paths of 7.9.4-1: their power fraction is dropped, and a link in NLOS is drawn with one path at the true geometry;
+  - the background channel of 7.9.4.2;
+  - polarisation.
+
+  Optional static reflectors at zero velocity exercise the clutter removal.
+
+Check:
+
+- one target without noise gives the closed form at every RE;
+- the mean of |y|² over noise-only REs is σ² within 1 %;
+- the Doppler and steering phases agree with a numpy implementation of the same formula to 1e-9.
+
+### 7.6 Processing  [NIST-M IV-A to IV-F]
+
+Per TRP and CPI (O occasions, U receive elements):
+
+1. **LS estimate** on the active REs: ĝ_u(k, l) = y_u(k, l) a*(k, l) / |a(k, l)|².
+2. **Destagger.** G_{u,o}[k] = ĝ_u(k, l(k)), where l(k) is the symbol of occasion o that carries subcarrier k.
+3. **Range profile.**
+
+       r_{u,o}[n] = Σ_k w_R[k] G_{u,o}[k] exp(+j 2π k n / N_R)
+
+   - N_R is the next power of two of N_sc.
+   - w_R is a Hann window, w[k] = 0.5 - 0.5 cos(2π k / (N_sc - 1)).
+   - Bin n is R = n c / (2 N_R Δf).
+   - Bins up to R_max are tested. The map keeps g_R + t_R bins more, for the training cells of the last ones.
+4. **Static clutter removal.** r̃ = r - mean over o of r, per range bin and element.
+5. **Doppler.**
+
+       X_u[n, ν] = Σ_o w_D[o] r̃_{u,o}[n] exp(-j 2π o ν / N_D)
+
+   - N_D = O, with w_D Hann and ν in [-N_D/2, N_D/2).
+   - Bin ν is f = ν / (N_D T_rs), so v_r = -λ ν / (2 N_D T_rs) (3.2), wrapped (3.3).
+6. **Detection map.** P[n, ν] = Σ_u |X_u[n, ν]|² (non-coherent sum over elements, [NIST-M] eq. 13).
+7. **CFAR.** A 2D cell-averaging CFAR runs on P: a guard ring g and training ring t around the cell under test (CUT), M training cells, and the threshold of 7.7. The Doppler axis wraps; the range axis does not. A detection must also be the maximum of its 3 × 3 neighbourhood.
+   - **Zero-Doppler notch.** The bins |ν| ≤ 1 hold the notch that step 4 leaves, widened by the window. They are neither tested nor used for training. The training average uses the M' cells that remain, with α of 7.7 for M'.
+   - **Why the notch rule exists.** Without it, the noise-only false alarm rate was 2.3 times the design at P_FA = 10⁻⁴, all of the excess at |ν| = 2 to 6: training cells in the notch made the noise estimate too low.
+   - **Slow targets.** A target with |v_r| inside the notch, below about λ / (2 T_CPI) = 0.6 m/s at baseline, is removed with the static clutter. A strong one can leave residual peaks at |ν| = 2 or 3 with the wrong velocity, as in [NIST-M].
+8. **Refinement.** A Gaussian (quadratic in dB) three point interpolation is applied per axis:
+
+       δ = (L₋ - L₊) / (2 (L₋ - 2 L₀ + L₊)),   L = 10 lg P
+
+9. **Angle.**
+   - Take the snapshot X_u[n̂, ν̂] on the U = N_V × N_H grid.
+   - Run a 2D FFT zero padded to 128 × 128, with no window, so the full array gain is kept.
+   - Find the peak (p, q) and interpolate each axis as in step 8.
+   - The spatial frequencies are ψ_H = p/128 and ψ_V = q/128, wrapped into [-1/2, 1/2). Then
+
+         sin θ' sin φ' = ψ_H / d_H
+         cos θ' = ψ_V / d_V
+         φ' = asin(·)    (front half space, cos φ' > 0)
+
+   - Rotate to GCS with the TRP orientation: (Az, Zen) = Angles(LCSToENU(φ', θ')) (1.5, 1.6).
+10. **Time stamp.** The report time is the centre of the CPI: the range, velocity and angles are CPI averages.
+
+Check:
+
+- a numpy implementation of steps 1 to 9 on the same input (small grid) gives the same map to 1e-9 and the same detections;
+- the false alarm rate on noise-only CPIs matches 7.7;
+- range, velocity and angle RMSE against 7.8 by Monte Carlo.
+
+Results (2026-11-13). The noise-free echo agrees with numpy to 1e-9. The cube, the map, the CFAR cells and the estimates agree to single-precision rounding (`tools/oracle/radar_chain.py`, small 4 × 2 configuration). The Monte Carlo is in 7.8.
+
+### 7.7 Threshold for the non-coherent sum
+
+Under noise only, each cell of P is Gamma(U, s): a sum of U exponentials of mean s. The CUT Z and the sum S of the M training cells are independent, and B = Z / (Z + S) is Beta(U, M U). The CUT is declared when Z > (α/M) S, so:
+
+    P_FA(α) = 1 - I_{α/(M+α)}(U, M U)
+
+with I_x(a, b) the regularised incomplete beta function. For U = 1 this is (1 + α/M)^-M (7.2). α is found by bisection. I_x is computed by the continued fraction of Lentz's method (Numerical Recipes 6.4).
+
+Check:
+
+- I_x against scipy.special.betainc. The agreement is 1e-10 relative: the log-gamma terms of the prefactor reach 3·10⁴ for b = 5000.
+- α against scipy root finding.
+- Monte Carlo of P_FA with Gamma draws.
+
+The cells of the real map are not independent: the Hann windows and the 1.25 times zero padding in range correlate neighbours. On noise-only baseline CPIs with the local maximum condition off, the measured rate was 1.12·10⁻⁴ at a design of 10⁻⁴ (231 events). The design value is kept and the excess recorded. With the local maximum condition at the default 10⁻⁶, there were 0.05 false detections per TRP and CPI.
+
+### 7.8 Reported uncertainties
+
+The post-processing SNR per element is ρ̂ = P[n̂, ν̂] / (U ŝ) - 1, with ŝ the training average divided by U. With the window loss η of the Hann window (η = 1.5 in variance), the standard deviations are:
+
+    σ_R  = η_R · c/(4π Δf) · sqrt(6 / (U ρ̂ (N² - 1)))
+    σ_vr = η_D · λ/(4π T_rs) · sqrt(6 / (U ρ̂ (O² - 1)))
+    σ_ψH = 1/(2π) · sqrt(6 / (N_V ρ̂ N_H (N_H² - 1)))
+    σ_ψV = 1/(2π) · sqrt(6 / (N_H ρ̂ N_V (N_V² - 1)))
+
+N is the number of subcarriers with data. These are the bounds of 7.3 with ρ N O = ρ̂ ([BRAUN-T] eqs. 3.55 to 3.57, in the spatial frequency for the angles). The angle variances follow from the Jacobian of step 9. A floor of bin / √12 applies to range and velocity, and 0.1° to the angles.
+
+These angle variances assume downtilt and slant 0, where GCS zenith equals LCS zenith and GCS azimuth is LCS azimuth plus the bearing. That holds for the TR 38.765 baseline.
+
+Calibration (`tools/radareval`, 40 CPIs per range, one target, σ = -12.81 dBsm, speed 5 to 40 m/s, 2026-11-13):
+
+| | 200 m | 400 m | 600 m | 800 m |
+|---|---|---|---|---|
+| Post-processing SNR per element | 39 dB | 29 dB | 21 dB | 17 dB |
+| RMSE / pure bound, range | 8.1 | 2.6 | 1.8 | 1.9 |
+| RMSE / pure bound, radial velocity | 21 | 5.0 | 2.0 | 1.8 |
+| RMSE / pure bound, angles | 0.8 to 1.4 | 1.2 | 1.0 to 1.2 | 0.8 to 1.2 |
+| RMSE, range | 8 mm | 10 mm | 21 mm | 26 mm |
+| RMSE, radial velocity | 8 mm/s | 7 mm/s | 9 mm/s | 10 mm/s |
+
+- **High-SNR floor.** At high SNR the errors stop falling at about 1 cm and 1 cm/s. That comes from the target's motion during the CPI and the phase step between the two symbols of an occasion, which the destagger ignores.
+- **Values set.** η_R = η_V = 2, η_A = 1.2, with floors of 0.01 m, 0.01 m/s and 0.02°.
+- **Result.** With these values the RMSE is 0.5 to 1.07 times the reported σ, from 200 to 1000 m (second run, seed 2), and the mean errors are below a third of the RMSE.
+
+These accuracies are for the LOS-only echo of 7.5. [NIST-M] reports metre-level single-TRP errors with the full TR 38.901 channel (multipath, background, NLOS), which this emulation does not generate.
 
 ## 8. Evaluation metrics  [TR 38.765 clause 4.1]
 
