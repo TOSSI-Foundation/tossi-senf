@@ -30,6 +30,7 @@ const (
 	ServiceInstanceID = "nsenf-sensing-1"
 	NFTypeSenF        = "SENF"
 	ServiceName       = "nsenf-sensing"
+	statusRegistered  = "REGISTERED"
 )
 
 type ipEndPoint struct {
@@ -81,11 +82,13 @@ func BuildProfile(c *config.Config) Profile {
 	svc := nfService{
 		ServiceInstanceID: ServiceInstanceID, ServiceName: ServiceName,
 		Versions: []version{{APIVersionInURI: APIVersion, APIFullVersion: APIFullVersion}},
-		Scheme:   c.Sbi.Scheme, NfServiceStatus: "REGISTERED",
+		Scheme:   c.Sbi.Scheme, NfServiceStatus: statusRegistered,
 		AllowedNfTypes: []string{"NEF", "AF"},
 	}
-	p := Profile{NfInstanceID: c.NfInstanceID, NfInstanceName: "tossi-senf", NfType: NFTypeSenF, NfStatus: "REGISTERED",
-		HeartBeatTimer: c.Nrf.HeartbeatSeconds, SenfInfo: &SenfInfo{ServiceArea: c.Nrf.ServiceArea}}
+	p := Profile{
+		NfInstanceID: c.NfInstanceID, NfInstanceName: "tossi-senf", NfType: NFTypeSenF, NfStatus: statusRegistered,
+		HeartBeatTimer: c.Nrf.HeartbeatSeconds, SenfInfo: &SenfInfo{ServiceArea: c.Nrf.ServiceArea},
+	}
 	ep := ipEndPoint{Transport: "TCP", Port: c.Sbi.Port}
 	if ip := net.ParseIP(c.Sbi.RegisterAddress); ip != nil && ip.To4() != nil {
 		p.Ipv4Addresses, ep.Ipv4Address = []string{ip.String()}, ip.String()
@@ -166,7 +169,7 @@ func (c *Client) Register(ctx context.Context) (time.Duration, error) {
 // 404 means the NRF lost the profile and a new NFRegister is needed.
 func (c *Client) Heartbeat(ctx context.Context) (lost bool, err error) {
 	st, raw, err := c.do(ctx, http.MethodPatch, sbi.ContentPatchJSON,
-		[]models.PatchItem{{Op: "replace", Path: "/nfStatus", Value: "REGISTERED"}})
+		[]models.PatchItem{{Op: "replace", Path: "/nfStatus", Value: statusRegistered}})
 	if err != nil {
 		return false, err
 	}

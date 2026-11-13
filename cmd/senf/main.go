@@ -100,7 +100,9 @@ func run(path string, log *slog.Logger) error {
 	svc.Close()
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = srv.Shutdown(sctx) // best effort on exit
+	if err := srv.Shutdown(sctx); err != nil {
+		log.Warn("SBI shutdown", "err", err)
+	}
 	<-nrfDone
 	return nil
 }

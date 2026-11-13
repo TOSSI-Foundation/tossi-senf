@@ -1,0 +1,1171 @@
+-- SPDX-FileCopyrightText: 2026 TOSSI Foundation
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- TOSSI-NsAP-Draft: a PROVISIONAL ASN.1 definition of the Ns Application
+-- Protocol (NsAP) between a gNB and the Sensing Function (SenF).
+--
+-- This is NOT 3GPP text. TS 38.483 V0.1.0 (2026-10) lists the procedures
+-- and message contents (clauses 8, 9.1, 9.2) but its ASN.1 clause 9.3 is
+-- empty. This module follows those tables and the layout of NRPPa / NGAP
+-- (TS 38.455, TS 38.413 clause 9.4). It will be replaced by the RAN WG3
+-- module when published.
+--
+-- Choices where TS 38.483 V0.1.0 says FFS or is silent are marked
+-- "TOSSI:". Summary:
+--   * Procedure codes and IE ids: numbered in the order of 38.483 tables
+--     8.1-1 / 8.1-2 and of first use.
+--   * Measurement ID: INTEGER (1..65535, ...) (NRPPa measurement ID style).
+--   * Cause: radioNetwork / transport / protocol / misc (NGAP style).
+--   * Supported Area List / Sensing Area: area coordinates as the CHOICE of
+--     areaCoordinates-r19 (TS 38.331): a TS 23.032 polygon in octets, or a
+--     TS 23.032 reference point and a radius in 50 m steps; maxnoofAreas 16.
+--   * Point measurements: TR 38.765 clause 5.1 Level C option C4: range
+--     (0.1 m), radial velocity (0.01 m/s, positive when moving away),
+--     azimuth (0.1 degree, counter clockwise from geographic North in the
+--     GCS, TS 38.455 convention) and zenith (0.1 degree from the vertical),
+--     power (0.1 dB), confidence, optional standard deviations.
+--   * TRP information (position, LCS to GCS orientation, unambiguous radial
+--     velocity), needed by the SenF for Level C (TR 38.765 5.3), carried
+--     optionally in NS SETUP REQUEST and RAN CONFIGURATION UPDATE.
+--   * Time stamp: SFN, slot and an optional absolute time (NRPPa TimeStamp).
+--   * SENSING MODIFICATION FAILURE carries the Measurement ID (missing in
+--     the 38.483 V0.1.0 table, present in the other sensing failures).
+--   * Level D positions and velocities are kept as the octets of the LPP
+--     locationEstimate / velocityEstimate (TS 37.355), as 38.483 says.
+
+-- **************************************************************
+-- Elementary Procedure definitions
+-- **************************************************************
+
+TOSSI-NsAP-Draft-PDU-Descriptions {
+iso(1) identified-organization(3) dod(6) internet(1) private(4) enterprise(1) 99999 nsap(1) version1(1) pdu-descriptions(1) }
+
+DEFINITIONS AUTOMATIC TAGS ::=
+
+BEGIN
+
+IMPORTS
+	Criticality,
+	ProcedureCode
+FROM TOSSI-NsAP-Draft-CommonDataTypes
+
+	NsSetupRequest,
+	NsSetupResponse,
+	NsSetupFailure,
+	RANConfigurationUpdate,
+	RANConfigurationUpdateAcknowledge,
+	RANConfigurationUpdateFailure,
+	SensingRequest,
+	SensingResponse,
+	SensingFailure,
+	SensingModificationRequest,
+	SensingModificationResponse,
+	SensingModificationFailure,
+	ErrorIndication,
+	SensingAbort,
+	SensingFailureIndication,
+	SensingReport
+FROM TOSSI-NsAP-Draft-PDU-Contents
+
+	id-nsSetup,
+	id-rANConfigurationUpdate,
+	id-sensingInitiation,
+	id-sensingModification,
+	id-errorIndication,
+	id-sensingAbort,
+	id-sensingFailureIndication,
+	id-sensingReport
+FROM TOSSI-NsAP-Draft-Constants;
+
+NSAP-ELEMENTARY-PROCEDURE ::= CLASS {
+	&InitiatingMessage				,
+	&SuccessfulOutcome				OPTIONAL,
+	&UnsuccessfulOutcome			OPTIONAL,
+	&procedureCode			ProcedureCode 	UNIQUE,
+	&criticality			Criticality 	DEFAULT ignore
+}
+WITH SYNTAX {
+	INITIATING MESSAGE		&InitiatingMessage
+	[SUCCESSFUL OUTCOME		&SuccessfulOutcome]
+	[UNSUCCESSFUL OUTCOME	&UnsuccessfulOutcome]
+	PROCEDURE CODE			&procedureCode
+	[CRITICALITY			&criticality]
+}
+
+NsAP-PDU ::= CHOICE {
+	initiatingMessage	InitiatingMessage,
+	successfulOutcome	SuccessfulOutcome,
+	unsuccessfulOutcome	UnsuccessfulOutcome,
+	...
+}
+
+InitiatingMessage ::= SEQUENCE {
+	procedureCode	NSAP-ELEMENTARY-PROCEDURE.&procedureCode	({NsAP-ELEMENTARY-PROCEDURES}),
+	criticality		NSAP-ELEMENTARY-PROCEDURE.&criticality		({NsAP-ELEMENTARY-PROCEDURES}{@procedureCode}),
+	value			NSAP-ELEMENTARY-PROCEDURE.&InitiatingMessage	({NsAP-ELEMENTARY-PROCEDURES}{@procedureCode})
+}
+
+SuccessfulOutcome ::= SEQUENCE {
+	procedureCode	NSAP-ELEMENTARY-PROCEDURE.&procedureCode	({NsAP-ELEMENTARY-PROCEDURES}),
+	criticality		NSAP-ELEMENTARY-PROCEDURE.&criticality		({NsAP-ELEMENTARY-PROCEDURES}{@procedureCode}),
+	value			NSAP-ELEMENTARY-PROCEDURE.&SuccessfulOutcome	({NsAP-ELEMENTARY-PROCEDURES}{@procedureCode})
+}
+
+UnsuccessfulOutcome ::= SEQUENCE {
+	procedureCode	NSAP-ELEMENTARY-PROCEDURE.&procedureCode	({NsAP-ELEMENTARY-PROCEDURES}),
+	criticality		NSAP-ELEMENTARY-PROCEDURE.&criticality		({NsAP-ELEMENTARY-PROCEDURES}{@procedureCode}),
+	value			NSAP-ELEMENTARY-PROCEDURE.&UnsuccessfulOutcome	({NsAP-ELEMENTARY-PROCEDURES}{@procedureCode})
+}
+
+NsAP-ELEMENTARY-PROCEDURES NSAP-ELEMENTARY-PROCEDURE ::= {
+	NsAP-ELEMENTARY-PROCEDURES-CLASS-1	|
+	NsAP-ELEMENTARY-PROCEDURES-CLASS-2,
+	...
+}
+
+NsAP-ELEMENTARY-PROCEDURES-CLASS-1 NSAP-ELEMENTARY-PROCEDURE ::= {
+	nsSetup						|
+	rANConfigurationUpdate		|
+	sensingInitiation			|
+	sensingModification,
+	...
+}
+
+NsAP-ELEMENTARY-PROCEDURES-CLASS-2 NSAP-ELEMENTARY-PROCEDURE ::= {
+	errorIndication				|
+	sensingAbort				|
+	sensingFailureIndication	|
+	sensingReport,
+	...
+}
+
+nsSetup NSAP-ELEMENTARY-PROCEDURE ::= {
+	INITIATING MESSAGE		NsSetupRequest
+	SUCCESSFUL OUTCOME		NsSetupResponse
+	UNSUCCESSFUL OUTCOME	NsSetupFailure
+	PROCEDURE CODE			id-nsSetup
+	CRITICALITY				reject
+}
+
+rANConfigurationUpdate NSAP-ELEMENTARY-PROCEDURE ::= {
+	INITIATING MESSAGE		RANConfigurationUpdate
+	SUCCESSFUL OUTCOME		RANConfigurationUpdateAcknowledge
+	UNSUCCESSFUL OUTCOME	RANConfigurationUpdateFailure
+	PROCEDURE CODE			id-rANConfigurationUpdate
+	CRITICALITY				reject
+}
+
+sensingInitiation NSAP-ELEMENTARY-PROCEDURE ::= {
+	INITIATING MESSAGE		SensingRequest
+	SUCCESSFUL OUTCOME		SensingResponse
+	UNSUCCESSFUL OUTCOME	SensingFailure
+	PROCEDURE CODE			id-sensingInitiation
+	CRITICALITY				reject
+}
+
+sensingModification NSAP-ELEMENTARY-PROCEDURE ::= {
+	INITIATING MESSAGE		SensingModificationRequest
+	SUCCESSFUL OUTCOME		SensingModificationResponse
+	UNSUCCESSFUL OUTCOME	SensingModificationFailure
+	PROCEDURE CODE			id-sensingModification
+	CRITICALITY				reject
+}
+
+errorIndication NSAP-ELEMENTARY-PROCEDURE ::= {
+	INITIATING MESSAGE		ErrorIndication
+	PROCEDURE CODE			id-errorIndication
+	CRITICALITY				ignore
+}
+
+sensingAbort NSAP-ELEMENTARY-PROCEDURE ::= {
+	INITIATING MESSAGE		SensingAbort
+	PROCEDURE CODE			id-sensingAbort
+	CRITICALITY				ignore
+}
+
+sensingFailureIndication NSAP-ELEMENTARY-PROCEDURE ::= {
+	INITIATING MESSAGE		SensingFailureIndication
+	PROCEDURE CODE			id-sensingFailureIndication
+	CRITICALITY				ignore
+}
+
+sensingReport NSAP-ELEMENTARY-PROCEDURE ::= {
+	INITIATING MESSAGE		SensingReport
+	PROCEDURE CODE			id-sensingReport
+	CRITICALITY				ignore
+}
+
+END
+
+-- **************************************************************
+-- PDU definitions
+-- **************************************************************
+
+TOSSI-NsAP-Draft-PDU-Contents {
+iso(1) identified-organization(3) dod(6) internet(1) private(4) enterprise(1) 99999 nsap(1) version1(1) pdu-contents(2) }
+
+DEFINITIONS AUTOMATIC TAGS ::=
+
+BEGIN
+
+IMPORTS
+	Cause,
+	CriticalityDiagnostics,
+	GlobalGNB-ID,
+	GNB-Name,
+	SenF-Name,
+	SupportedAreaList,
+	TRPInformationList,
+	TimeToWait,
+	MeasurementID,
+	ReportingMode,
+	SensingArea,
+	RequestedMeasurementType,
+	SensingPerformanceParameters,
+	TransportLayerInformation,
+	MeasurementResults
+FROM TOSSI-NsAP-Draft-IEs
+
+	ProtocolIE-Container,
+	NSAP-PROTOCOL-IES
+FROM TOSSI-NsAP-Draft-Containers
+
+	id-Cause,
+	id-CriticalityDiagnostics,
+	id-GlobalGNB-ID,
+	id-GNB-Name,
+	id-SupportedAreaList,
+	id-SenF-Name,
+	id-TimeToWait,
+	id-MeasurementID,
+	id-ReportingMode,
+	id-TargetServiceArea,
+	id-RequestedMeasurementType,
+	id-SensingPerformanceParameters,
+	id-SenF-TNLAssociationAddress,
+	id-MeasurementResults,
+	id-TRPInformationList
+FROM TOSSI-NsAP-Draft-Constants;
+
+-- 9.1.1.1 NS SETUP REQUEST
+NsSetupRequest ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {NsSetupRequestIEs} },
+	...
+}
+
+NsSetupRequestIEs NSAP-PROTOCOL-IES ::= {
+	{ ID id-GlobalGNB-ID			CRITICALITY reject	TYPE GlobalGNB-ID			PRESENCE mandatory}|
+	{ ID id-GNB-Name				CRITICALITY ignore	TYPE GNB-Name				PRESENCE optional}|
+	{ ID id-SupportedAreaList		CRITICALITY reject	TYPE SupportedAreaList		PRESENCE optional}|
+	-- TOSSI: TRP information for Level C processing (TR 38.765 5.3)
+	{ ID id-TRPInformationList		CRITICALITY ignore	TYPE TRPInformationList		PRESENCE optional},
+	...
+}
+
+-- 9.1.1.2 NS SETUP RESPONSE
+NsSetupResponse ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {NsSetupResponseIEs} },
+	...
+}
+
+NsSetupResponseIEs NSAP-PROTOCOL-IES ::= {
+	{ ID id-SenF-Name				CRITICALITY reject	TYPE SenF-Name				PRESENCE mandatory},
+	...
+}
+
+-- 9.1.1.3 NS SETUP FAILURE
+NsSetupFailure ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {NsSetupFailureIEs} },
+	...
+}
+
+NsSetupFailureIEs NSAP-PROTOCOL-IES ::= {
+	{ ID id-Cause					CRITICALITY ignore	TYPE Cause					PRESENCE mandatory}|
+	{ ID id-CriticalityDiagnostics	CRITICALITY ignore	TYPE CriticalityDiagnostics	PRESENCE optional}|
+	{ ID id-TimeToWait				CRITICALITY ignore	TYPE TimeToWait				PRESENCE optional},
+	...
+}
+
+-- 9.1.1.4 RAN CONFIGURATION UPDATE
+RANConfigurationUpdate ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {RANConfigurationUpdateIEs} },
+	...
+}
+
+RANConfigurationUpdateIEs NSAP-PROTOCOL-IES ::= {
+	{ ID id-GNB-Name				CRITICALITY ignore	TYPE GNB-Name				PRESENCE optional}|
+	{ ID id-SupportedAreaList		CRITICALITY reject	TYPE SupportedAreaList		PRESENCE optional}|
+	-- TOSSI: as in NS SETUP REQUEST
+	{ ID id-TRPInformationList		CRITICALITY ignore	TYPE TRPInformationList		PRESENCE optional},
+	...
+}
+
+-- 9.1.1.5 RAN CONFIGURATION UPDATE ACKNOWLEDGE
+RANConfigurationUpdateAcknowledge ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {RANConfigurationUpdateAcknowledgeIEs} },
+	...
+}
+
+RANConfigurationUpdateAcknowledgeIEs NSAP-PROTOCOL-IES ::= {
+	{ ID id-CriticalityDiagnostics	CRITICALITY ignore	TYPE CriticalityDiagnostics	PRESENCE optional},
+	...
+}
+
+-- 9.1.1.6 RAN CONFIGURATION UPDATE FAILURE
+RANConfigurationUpdateFailure ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {RANConfigurationUpdateFailureIEs} },
+	...
+}
+
+RANConfigurationUpdateFailureIEs NSAP-PROTOCOL-IES ::= {
+	{ ID id-Cause					CRITICALITY ignore	TYPE Cause					PRESENCE mandatory}|
+	{ ID id-CriticalityDiagnostics	CRITICALITY ignore	TYPE CriticalityDiagnostics	PRESENCE optional},
+	...
+}
+
+-- 9.1.2.1 SENSING REQUEST
+SensingRequest ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {SensingRequestIEs} },
+	...
+}
+
+SensingRequestIEs NSAP-PROTOCOL-IES ::= {
+	{ ID id-MeasurementID					CRITICALITY reject	TYPE MeasurementID					PRESENCE mandatory}|
+	{ ID id-ReportingMode					CRITICALITY reject	TYPE ReportingMode					PRESENCE mandatory}|
+	-- TOSSI: presence FFS in 38.483 V0.1.0; mandatory here
+	{ ID id-TargetServiceArea				CRITICALITY reject	TYPE SensingArea					PRESENCE mandatory}|
+	{ ID id-RequestedMeasurementType		CRITICALITY reject	TYPE RequestedMeasurementType		PRESENCE mandatory}|
+	{ ID id-SensingPerformanceParameters	CRITICALITY ignore	TYPE SensingPerformanceParameters	PRESENCE optional}|
+	{ ID id-SenF-TNLAssociationAddress		CRITICALITY reject	TYPE TransportLayerInformation		PRESENCE optional},
+	...
+}
+
+-- 9.1.2.2 SENSING RESPONSE
+SensingResponse ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {SensingResponseIEs} },
+	...
+}
+
+SensingResponseIEs NSAP-PROTOCOL-IES ::= {
+	{ ID id-MeasurementID				CRITICALITY reject	TYPE MeasurementID				PRESENCE mandatory}|
+	{ ID id-MeasurementResults			CRITICALITY reject	TYPE MeasurementResults			PRESENCE optional}|
+	{ ID id-CriticalityDiagnostics		CRITICALITY ignore	TYPE CriticalityDiagnostics		PRESENCE optional},
+	...
+}
+
+-- 9.1.2.3 SENSING FAILURE
+SensingFailure ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {SensingFailureIEs} },
+	...
+}
+
+SensingFailureIEs NSAP-PROTOCOL-IES ::= {
+	{ ID id-MeasurementID				CRITICALITY reject	TYPE MeasurementID				PRESENCE mandatory}|
+	{ ID id-Cause						CRITICALITY ignore	TYPE Cause						PRESENCE mandatory}|
+	{ ID id-CriticalityDiagnostics		CRITICALITY ignore	TYPE CriticalityDiagnostics		PRESENCE optional},
+	...
+}
+
+-- 9.1.2.4 SENSING ABORT
+SensingAbort ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {SensingAbortIEs} },
+	...
+}
+
+SensingAbortIEs NSAP-PROTOCOL-IES ::= {
+	{ ID id-MeasurementID				CRITICALITY reject	TYPE MeasurementID				PRESENCE mandatory},
+	...
+}
+
+-- 9.1.2.5 SENSING FAILURE INDICATION
+SensingFailureIndication ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {SensingFailureIndicationIEs} },
+	...
+}
+
+SensingFailureIndicationIEs NSAP-PROTOCOL-IES ::= {
+	{ ID id-MeasurementID				CRITICALITY reject	TYPE MeasurementID				PRESENCE mandatory}|
+	{ ID id-Cause						CRITICALITY ignore	TYPE Cause						PRESENCE mandatory},
+	...
+}
+
+-- 9.1.2.6 SENSING MODIFICATION REQUEST
+SensingModificationRequest ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {SensingModificationRequestIEs} },
+	...
+}
+
+SensingModificationRequestIEs NSAP-PROTOCOL-IES ::= {
+	{ ID id-MeasurementID					CRITICALITY reject	TYPE MeasurementID					PRESENCE mandatory}|
+	{ ID id-TargetServiceArea				CRITICALITY reject	TYPE SensingArea					PRESENCE optional}|
+	{ ID id-SensingPerformanceParameters	CRITICALITY ignore	TYPE SensingPerformanceParameters	PRESENCE optional},
+	...
+}
+
+-- 9.1.2.7 SENSING MODIFICATION RESPONSE
+SensingModificationResponse ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {SensingModificationResponseIEs} },
+	...
+}
+
+SensingModificationResponseIEs NSAP-PROTOCOL-IES ::= {
+	{ ID id-MeasurementID				CRITICALITY reject	TYPE MeasurementID				PRESENCE mandatory}|
+	{ ID id-CriticalityDiagnostics		CRITICALITY ignore	TYPE CriticalityDiagnostics		PRESENCE optional},
+	...
+}
+
+-- 9.1.2.8 SENSING MODIFICATION FAILURE
+SensingModificationFailure ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {SensingModificationFailureIEs} },
+	...
+}
+
+SensingModificationFailureIEs NSAP-PROTOCOL-IES ::= {
+	-- TOSSI: Measurement ID added (absent from the 38.483 V0.1.0 table)
+	{ ID id-MeasurementID				CRITICALITY reject	TYPE MeasurementID				PRESENCE mandatory}|
+	{ ID id-Cause						CRITICALITY ignore	TYPE Cause						PRESENCE mandatory}|
+	{ ID id-CriticalityDiagnostics		CRITICALITY ignore	TYPE CriticalityDiagnostics		PRESENCE optional},
+	...
+}
+
+-- 9.1.2.9 SENSING REPORT
+SensingReport ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {SensingReportIEs} },
+	...
+}
+
+SensingReportIEs NSAP-PROTOCOL-IES ::= {
+	{ ID id-MeasurementID				CRITICALITY reject	TYPE MeasurementID				PRESENCE mandatory}|
+	{ ID id-MeasurementResults			CRITICALITY reject	TYPE MeasurementResults			PRESENCE mandatory},
+	...
+}
+
+-- 8.2.3 ERROR INDICATION (contents as NGAP: at least Cause or Criticality Diagnostics)
+ErrorIndication ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {ErrorIndicationIEs} },
+	...
+}
+
+ErrorIndicationIEs NSAP-PROTOCOL-IES ::= {
+	{ ID id-MeasurementID				CRITICALITY ignore	TYPE MeasurementID				PRESENCE optional}|
+	{ ID id-Cause						CRITICALITY ignore	TYPE Cause						PRESENCE optional}|
+	{ ID id-CriticalityDiagnostics		CRITICALITY ignore	TYPE CriticalityDiagnostics		PRESENCE optional},
+	...
+}
+
+END
+
+-- **************************************************************
+-- Information Element definitions
+-- **************************************************************
+
+TOSSI-NsAP-Draft-IEs {
+iso(1) identified-organization(3) dod(6) internet(1) private(4) enterprise(1) 99999 nsap(1) version1(1) ies(3) }
+
+DEFINITIONS AUTOMATIC TAGS ::=
+
+BEGIN
+
+IMPORTS
+	Criticality,
+	ProcedureCode,
+	ProtocolIE-ID,
+	TriggeringMessage
+FROM TOSSI-NsAP-Draft-CommonDataTypes
+
+	maxnoofAreas,
+	maxnoofTRPs,
+	maxnoofAPs,
+	maxnoofPoints,
+	maxnoofObjects,
+	maxnoofObjectSets,
+	maxnoofErrors,
+	maxnoofTriggers
+FROM TOSSI-NsAP-Draft-Constants
+
+	ProtocolExtensionContainer{},
+	ProtocolIE-SingleContainer{},
+	NSAP-PROTOCOL-EXTENSION,
+	NSAP-PROTOCOL-IES
+FROM TOSSI-NsAP-Draft-Containers;
+
+-- A
+
+AntennaPortList ::= SEQUENCE (SIZE(1..maxnoofAPs)) OF AntennaPortItem
+
+AntennaPortItem ::= SEQUENCE {
+	antennaPortID			INTEGER (0..63, ...),
+	pointList				PointList,
+	iE-Extensions			ProtocolExtensionContainer { {AntennaPortItem-ExtIEs} }	OPTIONAL,
+	...
+}
+
+AntennaPortItem-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- TOSSI: areaCoordinates-r19 of TS 38.331 (AreaConfigurationNTN-r19)
+AreaCoordinates ::= CHOICE {
+	polygonArea				OCTET STRING,	-- TS 23.032 7.3.4 polygon
+	circleArea				CircleArea,
+	choice-Extension		ProtocolIE-SingleContainer { {AreaCoordinates-ExtIEs} }
+}
+
+AreaCoordinates-ExtIEs NSAP-PROTOCOL-IES ::= {
+	...
+}
+
+CircleArea ::= SEQUENCE {
+	referenceLocation		OCTET STRING,			-- TS 23.032 7.3.1 ellipsoid point
+	radius					INTEGER (1..65535),		-- 50 m steps, as circularAreaRadius-r19
+	iE-Extensions			ProtocolExtensionContainer { {CircleArea-ExtIEs} }	OPTIONAL,
+	...
+}
+
+CircleArea-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- C
+
+Cause ::= CHOICE {
+	radioNetwork		CauseRadioNetwork,
+	transport			CauseTransport,
+	protocol			CauseProtocol,
+	misc				CauseMisc,
+	choice-Extension	ProtocolIE-SingleContainer { {Cause-ExtIEs} }
+}
+
+Cause-ExtIEs NSAP-PROTOCOL-IES ::= {
+	...
+}
+
+-- TOSSI: values chosen for the sensing procedures
+CauseRadioNetwork ::= ENUMERATED {
+	unspecified,
+	requested-area-not-supported,
+	sensing-not-supported,
+	requested-measurement-type-not-supported,
+	insufficient-resources,
+	unknown-measurement-id,
+	measurement-stopped-by-gnb,
+	...
+}
+
+CauseTransport ::= ENUMERATED {
+	transport-resource-unavailable,
+	unspecified,
+	...
+}
+
+CauseProtocol ::= ENUMERATED {
+	transfer-syntax-error,
+	abstract-syntax-error-reject,
+	abstract-syntax-error-ignore-and-notify,
+	message-not-compatible-with-receiver-state,
+	semantic-error,
+	abstract-syntax-error-falsely-constructed-message,
+	unspecified,
+	...
+}
+
+CauseMisc ::= ENUMERATED {
+	control-processing-overload,
+	hardware-failure,
+	om-intervention,
+	unspecified,
+	...
+}
+
+-- 9.2.1.3
+CriticalityDiagnostics ::= SEQUENCE {
+	procedureCode				ProcedureCode				OPTIONAL,
+	triggeringMessage			TriggeringMessage			OPTIONAL,
+	procedureCriticality		Criticality					OPTIONAL,
+	iEsCriticalityDiagnostics	CriticalityDiagnostics-IE-List	OPTIONAL,
+	iE-Extensions				ProtocolExtensionContainer { {CriticalityDiagnostics-ExtIEs} }	OPTIONAL,
+	...
+}
+
+CriticalityDiagnostics-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+CriticalityDiagnostics-IE-List ::= SEQUENCE (SIZE(1..maxnoofErrors)) OF CriticalityDiagnostics-IE-Item
+
+CriticalityDiagnostics-IE-Item ::= SEQUENCE {
+	iECriticality			Criticality,
+	iE-ID					ProtocolIE-ID,
+	typeOfError				TypeOfError,
+	iE-Extensions			ProtocolExtensionContainer { {CriticalityDiagnostics-IE-Item-ExtIEs} }	OPTIONAL,
+	...
+}
+
+CriticalityDiagnostics-IE-Item-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- E
+
+-- TOSSI: event trigger conditions are FFS in 38.483 V0.1.0
+EventTriggerList ::= SEQUENCE (SIZE(1..maxnoofTriggers)) OF EventTriggerItem
+
+EventTriggerItem ::= SEQUENCE {
+	eventTriggerCondition	ENUMERATED { object-detected, object-lost, ... },
+	iE-Extensions			ProtocolExtensionContainer { {EventTriggerItem-ExtIEs} }	OPTIONAL,
+	...
+}
+
+EventTriggerItem-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+EventTriggered ::= SEQUENCE {
+	eventTriggerList		EventTriggerList,
+	iE-Extensions			ProtocolExtensionContainer { {EventTriggered-ExtIEs} }	OPTIONAL,
+	...
+}
+
+EventTriggered-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- G
+
+-- 9.2.1.6
+GlobalGNB-ID ::= SEQUENCE {
+	pLMN-Identity			PLMN-Identity,
+	gNB-ID					GNB-ID,
+	iE-Extensions			ProtocolExtensionContainer { {GlobalGNB-ID-ExtIEs} }	OPTIONAL,
+	...
+}
+
+GlobalGNB-ID-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+GNB-ID ::= CHOICE {
+	gNB-ID					BIT STRING (SIZE(22..32)),
+	choice-Extension		ProtocolIE-SingleContainer { {GNB-ID-ExtIEs} }
+}
+
+GNB-ID-ExtIEs NSAP-PROTOCOL-IES ::= {
+	...
+}
+
+-- 9.2.1.7
+GNB-Name ::= SEQUENCE {
+	gNB-NameVisible			VisibleString (SIZE(1..150, ...))		OPTIONAL,
+	gNB-NameUTF8			UTF8String (SIZE(1..150, ...))			OPTIONAL,
+	gNB-NamePrintable		PrintableString (SIZE(1..150, ...))		OPTIONAL,
+	iE-Extensions			ProtocolExtensionContainer { {GNB-Name-ExtIEs} }	OPTIONAL,
+	...
+}
+
+GNB-Name-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- M
+
+-- TOSSI: range FFS in 38.483 V0.1.0
+MeasurementID ::= INTEGER (1..65535, ...)
+
+-- 9.2.1.14
+MeasurementResults ::= CHOICE {
+	pointResults			PointMeasurement,
+	objectResults			ObjectInformation,
+	choice-Extension		ProtocolIE-SingleContainer { {MeasurementResults-ExtIEs} }
+}
+
+MeasurementResults-ExtIEs NSAP-PROTOCOL-IES ::= {
+	...
+}
+
+-- 9.2.1.16, Level D
+MeasurementSetList ::= SEQUENCE (SIZE(1..maxnoofObjectSets)) OF MeasurementSetItem
+
+MeasurementSetItem ::= SEQUENCE {
+	position3D				OCTET STRING,	-- LPP locationEstimate (TS 37.355)
+	velocity3D				OCTET STRING,	-- LPP velocityEstimate (TS 37.355)
+	timeStamp				TimeStamp,
+	iE-Extensions			ProtocolExtensionContainer { {MeasurementSetItem-ExtIEs} }	OPTIONAL,
+	...
+}
+
+MeasurementSetItem-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- O
+
+ObjectInformation ::= SEQUENCE {
+	sensingObjectList		SensingObjectList,
+	iE-Extensions			ProtocolExtensionContainer { {ObjectInformation-ExtIEs} }	OPTIONAL,
+	...
+}
+
+ObjectInformation-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+ObjectPresence ::= CHOICE {
+	objectNotDetected		ENUMERATED { not-detected, ... },
+	objectDetected			MeasurementSetList,
+	choice-Extension		ProtocolIE-SingleContainer { {ObjectPresence-ExtIEs} }
+}
+
+ObjectPresence-ExtIEs NSAP-PROTOCOL-IES ::= {
+	...
+}
+
+-- P
+
+PLMN-Identity ::= OCTET STRING (SIZE(3))
+
+-- 9.2.1.15, Level C
+PointMeasurement ::= SEQUENCE {
+	tRPSensingMeasurementList	TRPSensingMeasurementList,
+	iE-Extensions				ProtocolExtensionContainer { {PointMeasurement-ExtIEs} }	OPTIONAL,
+	...
+}
+
+PointMeasurement-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- TOSSI: an empty list reports that nothing was detected
+PointList ::= SEQUENCE (SIZE(0..maxnoofPoints)) OF PointItem
+
+-- TOSSI: TR 38.765 5.1 Level C option C4
+PointItem ::= SEQUENCE {
+	range					INTEGER (0..65535),			-- 0.1 m
+	radialVelocity			INTEGER (-20000..20000),	-- 0.01 m/s, positive away from the TRP
+	azimuth					INTEGER (0..3599),			-- 0.1 degree, counter clockwise from geographic North
+	zenith					INTEGER (0..1800),			-- 0.1 degree from the vertical
+	power					INTEGER (-1500..1500),		-- 0.1 dB, relative
+	confidence				INTEGER (0..100)			OPTIONAL,	-- percent
+	pointUncertainty		PointUncertainty			OPTIONAL,
+	iE-Extensions			ProtocolExtensionContainer { {PointItem-ExtIEs} }	OPTIONAL,
+	...
+}
+
+PointItem-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- TOSSI: standard deviations of the point measurement
+PointUncertainty ::= SEQUENCE {
+	rangeStd				INTEGER (0..10000),		-- 0.01 m
+	radialVelocityStd		INTEGER (0..10000),		-- 0.001 m/s
+	azimuthStd				INTEGER (0..3600),		-- 0.01 degree
+	zenithStd				INTEGER (0..3600),		-- 0.01 degree
+	iE-Extensions			ProtocolExtensionContainer { {PointUncertainty-ExtIEs} }	OPTIONAL,
+	...
+}
+
+PointUncertainty-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- R
+
+-- 9.2.1.12
+ReportingMode ::= CHOICE {
+	oneTime					OneTime,
+	periodic				Periodic,
+	eventTriggered			EventTriggered,
+	choice-Extension		ProtocolIE-SingleContainer { {ReportingMode-ExtIEs} }
+}
+
+ReportingMode-ExtIEs NSAP-PROTOCOL-IES ::= {
+	...
+}
+
+-- TOSSI: Reporting Time FFS; report as soon as measured
+OneTime ::= SEQUENCE {
+	iE-Extensions			ProtocolExtensionContainer { {OneTime-ExtIEs} }	OPTIONAL,
+	...
+}
+
+OneTime-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+Periodic ::= SEQUENCE {
+	reportingInterval		ENUMERATED { ms120, ms240, ms480, ms1024, ms2048, ... },
+	iE-Extensions			ProtocolExtensionContainer { {Periodic-ExtIEs} }	OPTIONAL,
+	...
+}
+
+Periodic-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- TOSSI: contents FFS in 38.483 V0.1.0
+RequestedMeasurementType ::= CHOICE {
+	pointInformation		PointMeasurementsRequest,
+	objectInformation		ObjectMeasurementsRequest,
+	choice-Extension		ProtocolIE-SingleContainer { {RequestedMeasurementType-ExtIEs} }
+}
+
+RequestedMeasurementType-ExtIEs NSAP-PROTOCOL-IES ::= {
+	...
+}
+
+PointMeasurementsRequest ::= SEQUENCE {
+	iE-Extensions			ProtocolExtensionContainer { {PointMeasurementsRequest-ExtIEs} }	OPTIONAL,
+	...
+}
+
+PointMeasurementsRequest-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+ObjectMeasurementsRequest ::= SEQUENCE {
+	iE-Extensions			ProtocolExtensionContainer { {ObjectMeasurementsRequest-ExtIEs} }	OPTIONAL,
+	...
+}
+
+ObjectMeasurementsRequest-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- S
+
+-- 9.2.1.5
+SensingArea ::= SEQUENCE {
+	areaCoordinates			AreaCoordinates,
+	sensingAreaAltitude		SensingAreaAltitude		OPTIONAL,
+	iE-Extensions			ProtocolExtensionContainer { {SensingArea-ExtIEs} }	OPTIONAL,
+	...
+}
+
+SensingArea-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- 9.2.1.11
+SensingAreaAltitude ::= SEQUENCE {
+	higherAltitudeThreshold		INTEGER (-450..10000, ...),
+	lowerAltitudeThreshold		INTEGER (-450..10000, ...),
+	iE-Extensions				ProtocolExtensionContainer { {SensingAreaAltitude-ExtIEs} }	OPTIONAL,
+	...
+}
+
+SensingAreaAltitude-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+SensingObjectList ::= SEQUENCE (SIZE(1..maxnoofObjects)) OF SensingObjectItem
+
+SensingObjectItem ::= SEQUENCE {
+	timeAssociation			TimeStamp				OPTIONAL,
+	objectID				INTEGER (0..65535, ...),
+	objectPresence			ObjectPresence,
+	iE-Extensions			ProtocolExtensionContainer { {SensingObjectItem-ExtIEs} }	OPTIONAL,
+	...
+}
+
+SensingObjectItem-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- 9.2.1.4 (the second "Velocity Vertical Accuracy" row of V0.1.0 is taken as
+-- the horizontal one)
+SensingPerformanceParameters ::= SEQUENCE {
+	positioningHorizontalAccuracy	ENUMERATED { m0dot5, m1, m2, m10, ... }			OPTIONAL,
+	positioningVerticalAccuracy		ENUMERATED { m0dot5, m1, m5, m10, ... }			OPTIONAL,
+	velocityHorizontalAccuracy		ENUMERATED { mps0dot1, mps1, mps1dot5, mps15, ... }	OPTIONAL,
+	velocityVerticalAccuracy		ENUMERATED { mps1, mps1dot5, ... }				OPTIONAL,
+	missedDetectionProbability		ENUMERATED { p0dot1, p1, p2, p5, ... }			OPTIONAL,
+	falseAlarmProbability			ENUMERATED { p2, p3, p5, ... }					OPTIONAL,
+	iE-Extensions					ProtocolExtensionContainer { {SensingPerformanceParameters-ExtIEs} }	OPTIONAL,
+	...
+}
+
+SensingPerformanceParameters-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- 9.2.1.8
+SenF-Name ::= SEQUENCE {
+	senF-NameVisible		VisibleString (SIZE(1..150, ...))		OPTIONAL,
+	senF-NameUTF8			UTF8String (SIZE(1..150, ...))			OPTIONAL,
+	senF-NamePrintable		PrintableString (SIZE(1..150, ...))		OPTIONAL,
+	iE-Extensions			ProtocolExtensionContainer { {SenF-Name-ExtIEs} }	OPTIONAL,
+	...
+}
+
+SenF-Name-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- TOSSI: maxnoofAreas 16
+SupportedAreaList ::= SEQUENCE (SIZE(1..maxnoofAreas)) OF SensingArea
+
+-- T
+
+-- 9.2.1.17, with the absolute time of NRPPa TimeStamp
+TimeStamp ::= SEQUENCE {
+	systemFrameNumber		INTEGER (0..1023),
+	slotIndex				TimeStampSlotIndex,
+	measurementTime			BIT STRING (SIZE(64))		OPTIONAL,	-- NTP time (RFC 5905), as NRPPa RelativeTime1900
+	iE-Extensions			ProtocolExtensionContainer { {TimeStamp-ExtIEs} }	OPTIONAL,
+	...
+}
+
+TimeStamp-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+TimeStampSlotIndex ::= CHOICE {
+	sCS-15					INTEGER (0..9),
+	sCS-30					INTEGER (0..19),
+	sCS-60					INTEGER (0..39),
+	sCS-120					INTEGER (0..79),
+	choice-Extension		ProtocolIE-SingleContainer { {TimeStampSlotIndex-ExtIEs} }
+}
+
+TimeStampSlotIndex-ExtIEs NSAP-PROTOCOL-IES ::= {
+	...
+}
+
+-- 9.2.1.9
+TimeToWait ::= ENUMERATED { v1s, v2s, v5s, v10s, v20s, v60s, ... }
+
+-- 9.2.2.1
+TransportLayerInformation ::= SEQUENCE {
+	endpointIPAddress		TransportLayerAddress,
+	portNumber				OCTET STRING (SIZE(2)),
+	iE-Extensions			ProtocolExtensionContainer { {TransportLayerInformation-ExtIEs} }	OPTIONAL,
+	...
+}
+
+TransportLayerInformation-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- 9.2.2.2
+TransportLayerAddress ::= BIT STRING (SIZE(1..160, ...))
+
+-- TOSSI: TRP information for Level C (TR 38.765 5.3)
+TRPInformationList ::= SEQUENCE (SIZE(1..maxnoofTRPs)) OF TRPInformationItem
+
+TRPInformationItem ::= SEQUENCE {
+	tRP-ID					TRP-ID,
+	tRPPosition				OCTET STRING,		-- TS 23.032 7.3.5 ellipsoid point with altitude
+	lCS-to-GCS				LCS-to-GCS			OPTIONAL,
+	unambiguousRadialVelocity	INTEGER (1..1000000)	OPTIONAL,	-- 0.01 m/s, the interval lambda/(2 T)
+	iE-Extensions			ProtocolExtensionContainer { {TRPInformationItem-ExtIEs} }	OPTIONAL,
+	...
+}
+
+TRPInformationItem-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+-- TOSSI: TS 38.901 7.1.3 angles, 0.1 degree
+LCS-to-GCS ::= SEQUENCE {
+	bearing					INTEGER (0..3599),
+	downtilt				INTEGER (0..3599),
+	slant					INTEGER (0..3599),
+	iE-Extensions			ProtocolExtensionContainer { {LCS-to-GCS-ExtIEs} }	OPTIONAL,
+	...
+}
+
+LCS-to-GCS-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+TRP-ID ::= INTEGER (1..65535, ...)
+
+TRPSensingMeasurementList ::= SEQUENCE (SIZE(1..maxnoofTRPs)) OF TRPSensingMeasurementItem
+
+TRPSensingMeasurementItem ::= SEQUENCE {
+	tRP-ID					TRP-ID,
+	timeStamp				TimeStamp,			-- TOSSI: the instant of the points
+	antennaPortList			AntennaPortList,
+	iE-Extensions			ProtocolExtensionContainer { {TRPSensingMeasurementItem-ExtIEs} }	OPTIONAL,
+	...
+}
+
+TRPSensingMeasurementItem-ExtIEs NSAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+TypeOfError ::= ENUMERATED {
+	not-understood,
+	missing,
+	...
+}
+
+END
+
+-- **************************************************************
+-- Common definitions
+-- **************************************************************
+
+TOSSI-NsAP-Draft-CommonDataTypes {
+iso(1) identified-organization(3) dod(6) internet(1) private(4) enterprise(1) 99999 nsap(1) version1(1) common(4) }
+
+DEFINITIONS AUTOMATIC TAGS ::=
+
+BEGIN
+
+Criticality		::= ENUMERATED { reject, ignore, notify }
+
+Presence		::= ENUMERATED { optional, conditional, mandatory }
+
+ProcedureCode	::= INTEGER (0..255)
+
+ProtocolExtensionID	::= INTEGER (0..65535)
+
+ProtocolIE-ID	::= INTEGER (0..65535)
+
+TriggeringMessage	::= ENUMERATED { initiating-message, successful-outcome, unsuccessful-outcome }
+
+END
+
+-- **************************************************************
+-- Constant definitions
+-- **************************************************************
+
+TOSSI-NsAP-Draft-Constants {
+iso(1) identified-organization(3) dod(6) internet(1) private(4) enterprise(1) 99999 nsap(1) version1(1) constants(5) }
+
+DEFINITIONS AUTOMATIC TAGS ::=
+
+BEGIN
+
+IMPORTS
+	ProcedureCode,
+	ProtocolIE-ID
+FROM TOSSI-NsAP-Draft-CommonDataTypes;
+
+-- Elementary procedures: 38.483 table 8.1-1, then table 8.1-2
+
+id-nsSetup						ProcedureCode ::= 0
+id-rANConfigurationUpdate		ProcedureCode ::= 1
+id-sensingInitiation			ProcedureCode ::= 2
+id-sensingModification			ProcedureCode ::= 3
+id-errorIndication				ProcedureCode ::= 4
+id-sensingAbort					ProcedureCode ::= 5
+id-sensingFailureIndication		ProcedureCode ::= 6
+id-sensingReport				ProcedureCode ::= 7
+
+-- Lists
+
+maxnoofAreas					INTEGER ::= 16
+maxnoofTRPs						INTEGER ::= 64
+maxnoofAPs						INTEGER ::= 8
+maxnoofPoints					INTEGER ::= 256
+maxnoofObjects					INTEGER ::= 64
+maxnoofObjectSets				INTEGER ::= 8
+maxnoofErrors					INTEGER ::= 256
+maxnoofTriggers					INTEGER ::= 8
+
+-- IEs
+
+id-Cause							ProtocolIE-ID ::= 0
+id-CriticalityDiagnostics			ProtocolIE-ID ::= 1
+id-GlobalGNB-ID						ProtocolIE-ID ::= 2
+id-GNB-Name							ProtocolIE-ID ::= 3
+id-SupportedAreaList				ProtocolIE-ID ::= 4
+id-SenF-Name						ProtocolIE-ID ::= 5
+id-TimeToWait						ProtocolIE-ID ::= 6
+id-MeasurementID					ProtocolIE-ID ::= 7
+id-ReportingMode					ProtocolIE-ID ::= 8
+id-TargetServiceArea				ProtocolIE-ID ::= 9
+id-RequestedMeasurementType			ProtocolIE-ID ::= 10
+id-SensingPerformanceParameters		ProtocolIE-ID ::= 11
+id-SenF-TNLAssociationAddress		ProtocolIE-ID ::= 12
+id-MeasurementResults				ProtocolIE-ID ::= 13
+id-TRPInformationList				ProtocolIE-ID ::= 14
+
+END
+
+-- **************************************************************
+-- Container definitions
+-- **************************************************************
+
+TOSSI-NsAP-Draft-Containers {
+iso(1) identified-organization(3) dod(6) internet(1) private(4) enterprise(1) 99999 nsap(1) version1(1) containers(6) }
+
+DEFINITIONS AUTOMATIC TAGS ::=
+
+BEGIN
+
+IMPORTS
+	Criticality,
+	Presence,
+	ProtocolExtensionID,
+	ProtocolIE-ID
+FROM TOSSI-NsAP-Draft-CommonDataTypes
+
+	maxProtocolExtensions,
+	maxProtocolIEs
+FROM TOSSI-NsAP-Draft-Containers-Constants;
+
+NSAP-PROTOCOL-IES ::= CLASS {
+	&id				ProtocolIE-ID					UNIQUE,
+	&criticality	Criticality,
+	&Value,
+	&presence		Presence
+}
+WITH SYNTAX {
+	ID				&id
+	CRITICALITY		&criticality
+	TYPE			&Value
+	PRESENCE		&presence
+}
+
+NSAP-PROTOCOL-EXTENSION ::= CLASS {
+	&id				ProtocolExtensionID			UNIQUE,
+	&criticality	Criticality,
+	&Extension,
+	&presence		Presence
+}
+WITH SYNTAX {
+	ID				&id
+	CRITICALITY		&criticality
+	EXTENSION		&Extension
+	PRESENCE		&presence
+}
+
+ProtocolIE-Container {NSAP-PROTOCOL-IES : IEsSetParam} ::=
+	SEQUENCE (SIZE (0..maxProtocolIEs)) OF
+	ProtocolIE-Field {{IEsSetParam}}
+
+ProtocolIE-SingleContainer {NSAP-PROTOCOL-IES : IEsSetParam} ::=
+	ProtocolIE-Field {{IEsSetParam}}
+
+ProtocolIE-Field {NSAP-PROTOCOL-IES : IEsSetParam} ::= SEQUENCE {
+	id				NSAP-PROTOCOL-IES.&id				({IEsSetParam}),
+	criticality		NSAP-PROTOCOL-IES.&criticality		({IEsSetParam}{@id}),
+	value			NSAP-PROTOCOL-IES.&Value			({IEsSetParam}{@id})
+}
+
+ProtocolExtensionContainer {NSAP-PROTOCOL-EXTENSION : ExtensionSetParam} ::=
+	SEQUENCE (SIZE (1..maxProtocolExtensions)) OF
+	ProtocolExtensionField {{ExtensionSetParam}}
+
+ProtocolExtensionField {NSAP-PROTOCOL-EXTENSION : ExtensionSetParam} ::= SEQUENCE {
+	id					NSAP-PROTOCOL-EXTENSION.&id				({ExtensionSetParam}),
+	criticality			NSAP-PROTOCOL-EXTENSION.&criticality	({ExtensionSetParam}{@id}),
+	extensionValue		NSAP-PROTOCOL-EXTENSION.&Extension		({ExtensionSetParam}{@id})
+}
+
+END
+
+TOSSI-NsAP-Draft-Containers-Constants {
+iso(1) identified-organization(3) dod(6) internet(1) private(4) enterprise(1) 99999 nsap(1) version1(1) containers-constants(7) }
+
+DEFINITIONS AUTOMATIC TAGS ::=
+
+BEGIN
+
+maxProtocolExtensions			INTEGER ::= 65535
+maxProtocolIEs					INTEGER ::= 65535
+
+END

@@ -16,12 +16,11 @@ import (
 	"strconv"
 	"time"
 
-	"go.yaml.in/yaml/v4"
-
 	"github.com/Shiva-Marshall/tossi-senf/internal/auth"
 	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
 	"github.com/Shiva-Marshall/tossi-senf/internal/models"
 	"github.com/Shiva-Marshall/tossi-senf/internal/track"
+	"go.yaml.in/yaml/v4"
 )
 
 // Config is the whole configuration.
@@ -183,8 +182,10 @@ func (c *Config) MeasurementInterval() time.Duration {
 func (c *Config) AuthTable() auth.Table {
 	t := auth.Table{Suggest: c.Authorization.SuggestOnReject, Undulation: c.Authorization.GeoidUndulation}
 	for _, a := range c.Authorization.AFs {
-		t.AFs = append(t.AFs, auth.AF{AfID: a.AfID, SensingTypes: a.SensingTypes, Allowed: a.AllowedAreas,
-			Forbidden: a.ForbiddenAreas, Period: a.Period})
+		t.AFs = append(t.AFs, auth.AF{
+			AfID: a.AfID, SensingTypes: a.SensingTypes, Allowed: a.AllowedAreas,
+			Forbidden: a.ForbiddenAreas, Period: a.Period,
+		})
 	}
 	return t
 }

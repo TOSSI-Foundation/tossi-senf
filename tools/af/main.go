@@ -41,13 +41,16 @@ func main() {
 	done := make(chan struct{})
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var n models.SensingServiceNotification
-		raw, _ := io.ReadAll(r.Body)
-		if err := json.Unmarshal(raw, &n); err != nil {
+		raw, err := io.ReadAll(r.Body)
+		if err == nil {
+			err = json.Unmarshal(raw, &n)
+		}
+		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-		print(n, r.Proto)
+		show(n, r.Proto)
 		if n.TerminationInd {
 			close(done)
 		}
@@ -55,11 +58,16 @@ func main() {
 	p := new(http.Protocols)
 	p.SetHTTP1(true)
 	p.SetUnencryptedHTTP2(true)
-	ln, err := net.Listen("tcp", *listen)
+	ctx := context.Background()
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", *listen)
 	if err != nil {
 		log.Fatal(err)
 	}
-	go func() { _ = (&http.Server{Handler: h, Protocols: p, ReadHeaderTimeout: 5 * time.Second}).Serve(ln) }()
+	go func() {
+		if serr := (&http.Server{Handler: h, Protocols: p, ReadHeaderTimeout: 5 * time.Second}).Serve(ln); serr != nil {
+			log.Print(serr)
+		}
+	}()
 
 	r := *radius
 	sub := models.SensingServiceSubscription{
@@ -79,14 +87,25 @@ func main() {
 	if *maxRep > 0 {
 		sub.SensRepParams.MaxRepNum = maxRep
 	}
-	body, _ := json.Marshal(sub)
-	cli := sbi.NewClient(nil)
-	resp, err := cli.Post(*senf+"/nsenf-sensing/v1/subscriptions", sbi.ContentJSON, bytes.NewReader(body))
+	body, err := json.Marshal(sub)
 	if err != nil {
 		log.Fatal(err)
 	}
-	raw, _ := io.ReadAll(resp.Body)
+	cli := sbi.NewClient(nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, *senf+"/nsenf-sensing/v1/subscriptions", bytes.NewReader(body))
+	if err != nil {
+		log.Fatal(err)
+	}
+	req.Header.Set("Content-Type", sbi.ContentJSON)
+	resp, err := cli.Do(req)
+	if err != nil {
+		log.Fatal(err)
+	}
+	raw, err := io.ReadAll(resp.Body)
 	resp.Body.Close()
+	if err != nil {
+		log.Fatal(err)
+	}
 	fmt.Printf("POST subscriptions -> %d %s (%s)\n", resp.StatusCode, resp.Header.Get("Location"), resp.Proto)
 	if resp.StatusCode != http.StatusCreated {
 		fmt.Println(string(raw))
@@ -97,9 +116,12 @@ func main() {
 	signal.Notify(sig, os.Interrupt)
 	select {
 	case <-sig:
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		dctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
-		req, _ := http.NewRequestWithContext(ctx, http.MethodDelete, loc, nil)
+		req, err := http.NewRequestWithContext(dctx, http.MethodDelete, loc, nil)
+		if err != nil {
+			log.Fatal(err)
+		}
 		if resp, err := cli.Do(req); err == nil {
 			fmt.Printf("DELETE -> %d\n", resp.StatusCode)
 			resp.Body.Close()
@@ -109,7 +131,7 @@ func main() {
 	}
 }
 
-func print(n models.SensingServiceNotification, proto string) {
+func show(n models.SensingServiceNotification, proto string) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s notification (%s) corr=%s", time.Now().Format("15:04:05.000"), proto, n.NotifCorreID)
 	if n.TerminationInd {

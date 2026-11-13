@@ -27,11 +27,19 @@ func TestRegisterHeartbeatDeregister(t *testing.T) {
 		calls = append(calls, r.Method+" "+r.URL.Path+" "+r.Header.Get("Content-Type"))
 		switch r.Method {
 		case http.MethodPut:
-			raw, _ := io.ReadAll(r.Body)
-			_ = json.Unmarshal(raw, &profile)
+			raw, err := io.ReadAll(r.Body)
+			if err == nil {
+				err = json.Unmarshal(raw, &profile)
+			}
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"heartBeatTimer":1}`))
+			if _, err := w.Write([]byte(`{"heartBeatTimer":1}`)); err != nil {
+				t.Error(err)
+			}
 		case http.MethodPatch:
 			w.WriteHeader(http.StatusNoContent)
 		case http.MethodDelete:

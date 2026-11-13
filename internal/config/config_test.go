@@ -14,7 +14,10 @@ import (
 )
 
 func TestSampleConfig(t *testing.T) {
-	_, file, _, _ := runtime.Caller(0)
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("caller")
+	}
 	c, err := Load(filepath.Join(filepath.Dir(file), "..", "..", "config", "senfcfg.yaml"))
 	if err != nil {
 		t.Fatal(err)
