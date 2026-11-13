@@ -36,7 +36,17 @@ func main() {
 	interval := flag.Int("interval", 2, "repInterval, s")
 	maxRep := flag.Int("max", 0, "maxRepNum (0: none)")
 	event := flag.String("event", "OBJECT_ENTERING_AREA", "event type for EVENT_TRIGGER")
+	save := flag.String("save", "", "file for the received notifications (JSON lines)")
 	flag.Parse()
+	var saved *json.Encoder
+	if *save != "" {
+		f, err := os.Create(*save)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer f.Close()
+		saved = json.NewEncoder(f)
+	}
 
 	done := make(chan struct{})
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -51,6 +61,11 @@ func main() {
 		}
 		w.WriteHeader(http.StatusNoContent)
 		show(n, r.Proto)
+		if saved != nil {
+			if err := saved.Encode(n); err != nil {
+				log.Print(err)
+			}
+		}
 		if n.TerminationInd {
 			close(done)
 		}

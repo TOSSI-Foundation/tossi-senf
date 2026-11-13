@@ -81,8 +81,18 @@ type AF struct {
 
 // Source selects where measurements come from.
 type Source struct {
-	Type string `json:"type"` // "sim" now; "ns" (gNBs over NsAP) in phase 2
+	Type string `json:"type"` // "ns" (gNBs over the Ns interface) or "sim"
 	Sim  *Sim   `json:"sim,omitempty"`
+	Ns   *Ns    `json:"ns,omitempty"`
+}
+
+// Ns is the Ns interface endpoint (TS 38.482): the SenF listens, the gNBs
+// open the SCTP associations. Port and ppid are not assigned yet.
+type Ns struct {
+	BindAddress string `json:"bindAddress"`
+	Port        int    `json:"port"`
+	PPID        uint32 `json:"ppid"`
+	SenFName    string `json:"senfName"`
 }
 
 // Sim is the simulated scenario (TR 38.765 Annex A UMa-AV).
@@ -162,8 +172,14 @@ func (c *Config) check() error {
 		if c.Source.Sim == nil {
 			errs = append(errs, errors.New("source.sim missing"))
 		}
+	case "ns":
+		if c.Source.Ns == nil || c.Source.Ns.Port == 0 {
+			errs = append(errs, errors.New("source.ns.port missing"))
+		} else if c.Source.Ns.BindAddress == "" {
+			c.Source.Ns.BindAddress = "0.0.0.0"
+		}
 	default:
-		errs = append(errs, fmt.Errorf("source.type %q (only sim in this version)", c.Source.Type))
+		errs = append(errs, fmt.Errorf("source.type %q (ns or sim)", c.Source.Type))
 	}
 	return errors.Join(errs...)
 }

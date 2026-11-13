@@ -42,7 +42,8 @@ func TestPartialOverridesAndErrors(t *testing.T) {
 	for _, bad := range []string{
 		"sbi: {registerAddress: a}\nsource: {type: sim, sim: {}}\n", // no id
 		"nfInstanceId: x\nsbi: {registerAddress: a, scheme: https}\nsource: {type: sim, sim: {}}\n",
-		"nfInstanceId: x\nsbi: {registerAddress: a}\nsource: {type: ns}\n",
+		"nfInstanceId: x\nsbi: {registerAddress: a}\nsource: {type: ns}\n", // no port
+		"nfInstanceId: x\nsbi: {registerAddress: a}\nsource: {type: radar}\n",
 		"nfInstanceId: x\nsbi: {registerAddress: a}\nsource: {type: sim, sim: {}}\nsensing: {confidencePercent: 100}\n",
 	} {
 		if _, err := Parse([]byte(bad)); err == nil {

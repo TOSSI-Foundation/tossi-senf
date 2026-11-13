@@ -39,10 +39,15 @@ authorization:
       forbiddenAreas: []
       # period: {startTime: 2026-11-13T00:00:00Z, stopTime: 2026-12-31T00:00:00Z}
 
-# Where measurements come from: "sim" (TR 38.765 Annex A scenario) in this
-# version; the gNBs over Ns (NsAP) follow.
+# Where measurements come from: "ns" (gNBs over the Ns interface, SCTP,
+# TOSSI-NsAP-Draft) or "sim" (TR 38.765 Annex A scenario inside the SenF).
 source:
-  type: sim
+  type: ns
+  ns:
+    bindAddress: 0.0.0.0
+    port: 38500              # not assigned yet by CT4 (TS 38.482 clause 7)
+    ppid: 0                  # not assigned yet by IANA
+    senfName: tossi-senf
   sim:
     lat: 48.1
     lon: 11.6

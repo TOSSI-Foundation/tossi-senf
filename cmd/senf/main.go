@@ -22,6 +22,8 @@ import (
 	"github.com/Shiva-Marshall/tossi-senf/internal/config"
 	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
 	"github.com/Shiva-Marshall/tossi-senf/internal/nrf"
+	"github.com/Shiva-Marshall/tossi-senf/internal/ns"
+	"github.com/Shiva-Marshall/tossi-senf/internal/nssource"
 	"github.com/Shiva-Marshall/tossi-senf/internal/sbi"
 	"github.com/Shiva-Marshall/tossi-senf/internal/service"
 	"github.com/Shiva-Marshall/tossi-senf/internal/sim"
@@ -53,7 +55,9 @@ func run(path string, log *slog.Logger) error {
 	}
 	client := sbi.NewClient(tlsCfg)
 
-	src, err := source(cfg, log)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	src, err := source(ctx, cfg, log)
 	if err != nil {
 		return err
 	}
@@ -68,8 +72,6 @@ func run(path string, log *slog.Logger) error {
 	svc := service.New(scfg, src, client, log)
 
 	srv := sbi.NewServer(net.JoinHostPort(cfg.Sbi.BindAddress, strconv.Itoa(cfg.Sbi.Port)), svc.Handler(), log)
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("SBI listening", "addr", srv.Addr, "scheme", cfg.Sbi.Scheme, "apiRoot", cfg.APIRoot())
@@ -107,8 +109,25 @@ func run(path string, log *slog.Logger) error {
 	return nil
 }
 
-func source(cfg *config.Config, log *slog.Logger) (service.Source, error) {
+func source(ctx context.Context, cfg *config.Config, log *slog.Logger) (service.Source, error) {
 	switch cfg.Source.Type {
+	case "ns":
+		c := cfg.Source.Ns
+		name := c.SenFName
+		if name == "" {
+			name = "tossi-senf"
+		}
+		srv, err := ns.Listen(ns.Config{BindAddress: c.BindAddress, Port: c.Port, PPID: c.PPID, SenFName: name}, log)
+		if err != nil {
+			return nil, err
+		}
+		log.Info("Ns interface listening (SCTP)", "addr", srv.Addr().String(), "ppid", c.PPID)
+		go func() {
+			if err := srv.Serve(ctx); err != nil {
+				log.Error("Ns interface stopped", "err", err)
+			}
+		}()
+		return nssource.New(srv, log), nil
 	case "sim":
 		s := cfg.Source.Sim
 		radio := sim.NISTCalibrated

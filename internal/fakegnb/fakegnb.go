@@ -1,0 +1,254 @@
+// SPDX-FileCopyrightText: 2026 TOSSI Foundation
+// SPDX-License-Identifier: Apache-2.0
+
+// Package fakegnb emulates gNBs on the Ns interface for tests and
+// demonstrations: each emulated gNB is one site of an internal/sim scenario,
+// opens an SCTP association to the SenF, runs Ns Setup with its supported
+// area and TRPs, answers SENSING REQUEST and sends SENSING REPORTs with the
+// Level C points of its TRPs (TS 38.483 V0.1.0, TOSSI-NsAP-Draft). It is the
+// gNB the plan calls "fake gNB, Level C from truth".
+package fakegnb
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"math/rand/v2"
+	"net"
+	"sync"
+	"time"
+
+	"github.com/ishidawataru/sctp"
+
+	"github.com/Shiva-Marshall/tossi-senf/internal/gad"
+	"github.com/Shiva-Marshall/tossi-senf/internal/ns"
+	"github.com/Shiva-Marshall/tossi-senf/internal/nsap"
+	"github.com/Shiva-Marshall/tossi-senf/internal/nssource"
+	"github.com/Shiva-Marshall/tossi-senf/internal/sim"
+)
+
+const deg = math.Pi / 180
+
+// Network is a set of emulated gNBs sharing one scenario (one truth).
+type Network struct {
+	Scenario *sim.Scenario
+	Start    time.Time // scenario time 0
+	PPID     uint32
+	Log      *slog.Logger
+	// CoverageRadius of the supported area of each gNB, m.
+	CoverageRadius float64
+
+	mu  sync.Mutex
+	rng *rand.Rand
+}
+
+// NewNetwork returns a network of gNBs for sc.
+func NewNetwork(sc *sim.Scenario, start time.Time, seed uint64, log *slog.Logger) *Network {
+	return &Network{Scenario: sc, Start: start, Log: log, CoverageRadius: 1000, rng: rand.New(rand.NewPCG(seed, 11))}
+}
+
+// Sites groups the scenario's TRPs by gNB: TRPs that share a position are
+// one site (three sectors).
+func (n *Network) Sites() [][]int {
+	var sites [][]int
+	for i := range n.Scenario.Sites {
+		placed := false
+		for k, s := range sites {
+			if n.Scenario.Sites[s[0]].At == n.Scenario.Sites[i].At {
+				sites[k] = append(sites[k], i)
+				placed = true
+				break
+			}
+		}
+		if !placed {
+			sites = append(sites, []int{i})
+		}
+	}
+	return sites
+}
+
+// Run connects all gNBs to the SenF at addr:port and serves them until ctx
+// ends.
+func (n *Network) Run(ctx context.Context, addr string, port int) error {
+	var wg sync.WaitGroup
+	errc := make(chan error, len(n.Sites()))
+	for k, trps := range n.Sites() {
+		g := &gnb{net: n, index: k, trps: trps, meas: map[int]chan struct{}{},
+			id: nsap.GlobalGNBID{PLMN: [3]byte{0x00, 0xf1, 0x10}, ID: uint32(100 + k), Bits: 22}}
+		g.log = n.Log.With("gnb", g.id.ID)
+		conn, err := ns.Dial(addr, port, 4)
+		if err != nil {
+			return fmt.Errorf("fakegnb %d: %w", k, err)
+		}
+		g.conn = conn
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := g.serve(ctx); err != nil && ctx.Err() == nil {
+				errc <- err
+			}
+		}()
+	}
+	wg.Wait()
+	close(errc)
+	return <-errc
+}
+
+type gnb struct {
+	net   *Network
+	index int
+	trps  []int
+	id    nsap.GlobalGNBID
+	conn  *sctp.SCTPConn
+	log   *slog.Logger
+	wmu   sync.Mutex
+	mu    sync.Mutex
+	meas  map[int]chan struct{}
+}
+
+func (g *gnb) send(m nsap.Message, stream uint16) error {
+	b, err := nsap.Encode(m)
+	if err != nil {
+		return err
+	}
+	g.wmu.Lock()
+	defer g.wmu.Unlock()
+	ppid := g.net.PPID
+	_, err = g.conn.SCTPWrite(b, &sctp.SndRcvInfo{Stream: stream, PPID: ppid>>24 | (ppid>>8)&0xff00 | (ppid<<8)&0xff0000 | ppid<<24})
+	return err
+}
+
+func (g *gnb) setup() nsap.NsSetupRequest {
+	sc := g.net.Scenario
+	site := sc.Sites[g.trps[0]]
+	name := nsap.Name{Printable: fmt.Sprintf("fake-gnb-%d", g.id.ID)}
+	area := nsap.Area{
+		Circle:   &nsap.Circle{Reference: gad.EncodePoint(gad.Point{Lat: site.At.Lat, Lon: site.At.Lon}), Radius: int(math.Ceil(g.net.CoverageRadius / 50))},
+		Altitude: &nsap.AltitudeRange{Higher: 1000, Lower: -100},
+	}
+	req := nsap.NsSetupRequest{GNB: g.id, Name: &name, Areas: []nsap.Area{area}}
+	for j, i := range g.trps {
+		s := sc.Sites[i]
+		bearing := int(math.Round(math.Mod(s.Boresight/deg+360, 360)*10)) % 3600
+		req.TRPs = append(req.TRPs, nsap.TRPInfo{
+			ID:            j + 1,
+			Position:      gad.EncodePointAltitude(gad.Point{Lat: s.At.Lat, Lon: s.At.Lon}, s.At.H),
+			LCS:           &nsap.LCS{Bearing: bearing},
+			UnambiguousVr: int(math.Round(sc.Radio.Period() * 100)),
+		})
+	}
+	return req
+}
+
+func (g *gnb) serve(ctx context.Context) error {
+	go func() {
+		<-ctx.Done()
+		_ = g.conn.Close()
+	}()
+	if err := g.send(g.setup(), 0); err != nil {
+		return err
+	}
+	buf := make([]byte, 1<<16)
+	for {
+		n, _, err := g.conn.SCTPRead(buf)
+		if err != nil {
+			if errors.Is(err, net.ErrClosed) || ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		m, _, err := nsap.Parse(buf[:n])
+		if err != nil {
+			g.log.Warn("fakegnb: PDU not understood", "err", err)
+			continue
+		}
+		switch x := m.(type) {
+		case nsap.NsSetupResponse:
+			g.log.Info("fakegnb: Ns set up", "senf", x.SenFName.String())
+		case nsap.NsSetupFailure:
+			return fmt.Errorf("fakegnb: Ns setup refused: %s", x.Cause)
+		case nsap.SensingRequest:
+			g.start(ctx, x)
+		case nsap.SensingModificationRequest:
+			_ = g.send(nsap.SensingModificationResponse{MeasurementID: x.MeasurementID}, 0)
+		case nsap.SensingAbort:
+			g.stop(x.MeasurementID)
+		case nsap.RANConfigurationUpdateAcknowledge, nsap.ErrorIndication:
+		}
+	}
+}
+
+func (g *gnb) start(ctx context.Context, x nsap.SensingRequest) {
+	if x.Type != nsap.MeasurePoints {
+		_ = g.send(nsap.SensingFailure{MeasurementID: x.MeasurementID,
+			Cause: nsap.Cause{Group: nsap.CauseRadioNetwork, Value: nsap.RadioMeasurementTypeNotSupported}}, 0)
+		return
+	}
+	if x.Mode.Kind == nsap.ReportOneTime {
+		res := g.results(time.Now())
+		_ = g.send(nsap.SensingResponse{MeasurementID: x.MeasurementID, Results: &res}, 0)
+		return
+	}
+	if err := g.send(nsap.SensingResponse{MeasurementID: x.MeasurementID}, 0); err != nil {
+		return
+	}
+	stop := make(chan struct{})
+	g.mu.Lock()
+	g.meas[x.MeasurementID] = stop
+	g.mu.Unlock()
+	every := time.Duration(nsap.ReportingIntervals[min(x.Mode.Interval, len(nsap.ReportingIntervals)-1)]) * time.Millisecond
+	go func() {
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-stop:
+				return
+			case now := <-t.C:
+				// reports on stream 1, a stream reserved for measurement
+				// reporting (TS 38.482 clause 7)
+				if err := g.send(nsap.SensingReport{MeasurementID: x.MeasurementID, Results: g.results(now)}, 1); err != nil {
+					return
+				}
+			}
+		}
+	}()
+	g.log.Info("fakegnb: sensing started", "measurement", x.MeasurementID, "interval", every)
+}
+
+func (g *gnb) stop(id int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if c, ok := g.meas[id]; ok {
+		close(c)
+		delete(g.meas, id)
+		g.log.Info("fakegnb: sensing aborted", "measurement", id)
+	}
+}
+
+// results are the Level C points of this gNB's TRPs at wall clock time now.
+func (g *gnb) results(now time.Time) nsap.Results {
+	n := g.net
+	st := now.Sub(n.Start).Seconds()
+	n.mu.Lock()
+	pts := n.Scenario.Points(n.rng, st)
+	n.mu.Unlock()
+	ntp := nssource.TimeToNTP(now)
+	ms := now.UnixMilli()
+	ts := nsap.TimeStamp{SFN: int((ms / 10) % 1024), SCS: 1, Slot: int((ms % 10) * 2), NTP: &ntp}
+	var out nsap.Results
+	for j, i := range g.trps {
+		var mine []nsap.Point
+		for _, p := range pts {
+			if p.TRP == i {
+				mine = append(mine, nssource.PointTo(p))
+			}
+		}
+		out.TRPs = append(out.TRPs, nsap.TRPMeasurement{TRPID: j + 1, Time: ts, Ports: []nsap.PortPoints{{Port: 0, Points: mine}}})
+	}
+	return out
+}
