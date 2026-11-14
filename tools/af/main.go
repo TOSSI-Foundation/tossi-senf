@@ -39,6 +39,7 @@ func main() {
 	interval := flag.Int("interval", 2, "repInterval, s")
 	maxRep := flag.Int("max", 0, "maxRepNum (0: none)")
 	event := flag.String("event", "OBJECT_ENTERING_AREA", "event type for EVENT_TRIGGER")
+	cacert := flag.String("cacert", "", "CA certificate for https apiRoots (the core CA)")
 	threshold := flag.Int("threshold", 2, "numObjThrUp for AERIAL_OBJECT_COUNT_EXCEEDED")
 	save := flag.String("save", "", "file for the received notifications (JSON lines)")
 	nef := flag.String("nef", "", "NEF apiRoot: use 3gpp-sensing (TS 29.522) instead of Nsenf")
@@ -128,7 +129,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	cli := sbi.NewClient(nil)
+	tlsCfg, err := sbi.ClientTLS(*cacert)
+	if err != nil {
+		log.Fatal(err)
+	}
+	cli := sbi.NewClient(tlsCfg)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
 		log.Fatal(err)
