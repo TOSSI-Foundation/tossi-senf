@@ -48,7 +48,7 @@ bin/senf -config config/senfcfg.yaml
 
 A gNB opens an SCTP association to the Ns port and runs Ns Setup. The SenF then uses it for every subscription whose target area meets the gNB's supported area.
 
-`deploy/senf.yaml` is a manifest for the test lab namespace (`aether-5gc`). It contains a ConfigMap, a Service for the SBI (h2c), a Service for Ns (SCTP), and a Deployment.
+On TOSSI Core the installer (`tossi-deploy`, `deps/senf`) installs it: see `MERGE.md`. `deploy/senf.yaml` is the earlier manifest for the test lab namespace (`aether-5gc`), with a ConfigMap, a Service for the SBI (h2c), a Service for Ns (SCTP), and a Deployment.
 
 ## Tools
 
@@ -85,8 +85,9 @@ A gNB opens an SCTP association to the Ns port and runs Ns Setup. The SenF then 
   - At 37 dBm, with the error model, the false alarm rate is 4.8 to 5.6 %, at the 5 % limit.
   - The waveform emulation has a LOS echo only.
   - On a real OCUDU downlink (emulated echoes and array; SenF and NEF in the lab): 88 % of reported objects within 20 m, H p50 0.4 m with one TRP. The rest are tracks coasting while their drone flies tangentially, which one monostatic TRP cannot see (`docs/senf-math.md` 7.9).
+  - On TOSSI Core with a real srsUE (registration, PDU session, 30 Mbit/s downlink): 85 % of reported objects within 20 m, H p90 2.6 m. The UE is scheduled on a part of the band that changes per slot; the radar then uses the common part (`docs/senf-math.md` 7.9).
   - Not yet measured with a real radio, real echoes and a real array.
 - **TRP positions.** A gNB should give its TRP positions as the TS 38.455 9.2.49 high accuracy position, which NsAP's TRPPosition CHOICE carries. With TS 23.032 points (about 1 m steps) the SenF accounts for the quantization, but the TRP position error then dominates the accuracy.
-- **TLS.** The SBI server and clients support https, but every test so far ran over h2c.
+- **TLS.** The SBI server and clients support https and h2c. On TOSSI Core (installed by `tossi-deploy`) the SenF ran over HTTPS with the core's CA, to the NRF, the NEF and the AF.
 
 Merge into TOSSI Core: `MERGE.md`.
