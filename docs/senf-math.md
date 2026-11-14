@@ -762,7 +762,9 @@ The sensing agent (`tools/sensagent`) stands between an OCUDU gNB with a ZMQ rad
    - Check: inside the prefix, the demodulated echo over the transmitted value equals exp(−j2π f_k τ) to 2·10⁻⁴.
 3. **Amplitude.** The radar equation of 7.5 per RE, scaled so that a used RE carries P_t/N_SC. The receive steering is that of 7.5 (8 × 8 emulated array; OCUDU itself has one antenna). Thermal noise is drawn per RE in the frequency domain, which for white noise has the same distribution as noise added to the samples.
 4. **LS estimate on the used REs.** OCUDU's unused REs are digital zeros, more than 60 dB below the used ones, whose power differs by up to 10 dB by channel.
-5. **One subcarrier set for the whole CPI.** K is the set of subcarriers used by at least 98 % of the full symbols. Each symbol uses K, or K's even part on DMRS symbols (comb). A symbol covering less than a quarter of its set is dropped; one covering more keeps the part it has.
+5. **One subcarrier set for the whole CPI.** The loaded symbols are those (not comb) using more than 30 % of the subcarriers of the fullest symbol of the CPI. K is the set of subcarriers used by at least 98 % of the loaded symbols. Each symbol uses K, or K's even part on DMRS symbols (comb). A symbol covering less than 95 % of its set is dropped, so every kept symbol uses the same subcarriers.
+   - The fullest symbol, not the carrier, is the reference. With the test UE the gNB fills the band (1152 of 1272 subcarriers). With a real srsUE on TOSSI Core and a 30 Mbit/s downlink it schedules allocations from subcarrier 0 of 384 to 1152 subcarriers, changing from slot to slot, and no symbol reaches 70 % of the carrier. K is then their common part, 378 subcarriers, and the range resolution coarser in proportion (26 m).
+   - Keeping only the part of K a symbol has (the earlier rule, a quarter of K) gave Doppler ghosts on such allocations, 13 to 20 dB down.
    - Why this matters: for a target between range bins, the residual phase is linear in the subcarrier index, so its peak value depends on which subcarriers a symbol uses. The scheduler's slot periodic pattern then modulates the slow time and puts copies of every target at multiples of 1 kHz of Doppler, 81.4 m/s apart at 1842.5 MHz. The capture showed them 13 dB below the target before this rule.
 6. **Per symbol normalization.** Each symbol's range profile is scaled by the window weight of the whole carrier over that of its used REs.
 7. **Gap filling.** Dropped symbols are filled by linear interpolation in slow time, over gaps of up to 4 symbols. OCUDU leaves symbol 8 of every slot almost empty (12 PRB). The interpolated samples are estimates, not observations; at 50 m/s the Doppler phase moves 0.27 rad per symbol.
@@ -770,6 +772,9 @@ The sensing agent (`tools/sensagent`) stands between an OCUDU gNB with a ZMQ rad
 9. **Sidelobe blanking** (Config.SidelobeDB = 15 dB, within two range resolutions, 15.7 m). A detection is dropped when a stronger detection lies within that range, or when any map cell or removed static power at nearby ranges does, whatever its Doppler.
    - A target near zero radial velocity sits in the notch and is not detected, but its residual sidelobes are. On orbiting drones, which at times fly tangentially, these gave 10 to 130 false detections per CPI before this rule.
    - Cost: weak targets within 16 m in range of a strong static reflector are blanked as well.
+10. **Blanking in the target's beam and Doppler bin** (Config.SidelobeBeamDB = 10 dB, SidelobeBeamDeg = 3°). A detection is dropped when one at least 10 dB stronger lies in the same Doppler bin (within one) and within 3° in direction, at any range.
+   - On the partly loaded cell the remaining range leakage of a target lies at its own Doppler and bearing, 14 to 16 dB down, 180 to 450 m away in range: 3 to 5 false detections per CPI before this rule, none after.
+   - Cost: a weaker object at the same velocity and bearing as a strong one is not detected.
 
 Checks (2026-11-13):
 
@@ -782,6 +787,7 @@ Checks (2026-11-13):
   - range resolution c/(2 · 19.08 MHz) = 7.9 m;
   - velocity resolution 2.2 m/s;
   - targets with |v_r| under about 3 m/s are removed with the static clutter.
+- **Replay of a 200 ms capture with a real srsUE on TOSSI Core** (2026-11-14, ping and 30 Mbit/s UDP to the UE, three orbiting drones, three CPIs): every detection is a drone, within 0.4 m in range, 0.04 m/s and 0.1°; the misses are drones at 1.0 and 3.4 m/s radial velocity.
 
 ## 8. Evaluation metrics  [TR 38.765 clause 4.1]
 
