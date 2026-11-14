@@ -28,6 +28,7 @@ func main() {
 	gnb := flag.String("gnb", "tcp://127.0.0.1:2000", "the gNB's ZMQ tx_port")
 	capture := flag.String("capture", "", "write this many relayed samples (see -samples) to the file as complex float32, then keep relaying")
 	samples := flag.Int("samples", 23040*200, "samples to capture (default 200 ms at 23.04 Msps)")
+	captureFrom := flag.Float64("capture-from", 0, "start capturing this many seconds of radio time after the start")
 	cpuprof := flag.String("cpuprofile", "", "write a CPU profile of -replay to this file")
 	replayFile := flag.String("replay", "", "run one CPI of time domain sensing on this capture (complex float32) and exit")
 	skip := flag.Float64("skip", 0.05, "seconds into the capture for -replay")
@@ -85,6 +86,7 @@ func main() {
 		defer f.Close()
 	}
 	total, msgs := 0, 0
+	var seen int64
 	start := time.Now()
 	var rg *ring
 	if *senf != "" {
@@ -119,7 +121,12 @@ func main() {
 		if msgs == 1 {
 			log.Info("first samples from the gNB", "per_message", len(x))
 		}
-		if f != nil && total < *samples {
+		skipped := int64(*captureFrom * 23.04e6)
+		seen += int64(len(x))
+		if f != nil && total < *samples && seen > skipped {
+			if over := seen - skipped; over < int64(len(x)) {
+				x = x[int64(len(x))-over:]
+			}
 			n := min(len(x), *samples-total)
 			b := make([]byte, 8*n)
 			for i := 0; i < n; i++ {

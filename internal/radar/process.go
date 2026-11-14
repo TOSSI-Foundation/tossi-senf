@@ -449,6 +449,11 @@ func (c Config) blank(dets []Detection, static []float64, binR float64) []Detect
 				weak = true
 				break
 			}
+			if i != j && c.SidelobeBeamDB > 0 && e.SNR >= math.Pow(10, c.SidelobeBeamDB/10)*d.SNR &&
+				math.Abs(e.DopplerBin-d.DopplerBin) <= 1 && sameBeam(d, e, c.SidelobeBeamDeg) {
+				weak = true
+				break
+			}
 		}
 		lo := max(0, int(math.Floor((d.Range-c.SidelobeRange)/binR)))
 		hi := min(len(static)-1, int(math.Ceil((d.Range+c.SidelobeRange)/binR)))
@@ -462,6 +467,14 @@ func (c Config) blank(dets []Detection, static []float64, binR float64) []Detect
 		}
 	}
 	return out
+}
+
+// sameBeam reports whether two detections are within deg of each other in
+// direction (angle between their unit vectors).
+func sameBeam(a, b Detection, deg float64) bool {
+	ua := [3]float64{math.Sin(a.Zen*math.Pi/180) * math.Cos(a.Az*math.Pi/180), math.Sin(a.Zen*math.Pi/180) * math.Sin(a.Az*math.Pi/180), math.Cos(a.Zen * math.Pi / 180)}
+	ub := [3]float64{math.Sin(b.Zen*math.Pi/180) * math.Cos(b.Az*math.Pi/180), math.Sin(b.Zen*math.Pi/180) * math.Sin(b.Az*math.Pi/180), math.Cos(b.Zen * math.Pi / 180)}
+	return ua[0]*ub[0]+ua[1]*ub[1]+ua[2]*ub[2] >= math.Cos(deg*math.Pi/180)
 }
 
 // Sense measures one CPI and returns the detections.

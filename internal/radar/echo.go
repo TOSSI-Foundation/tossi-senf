@@ -39,6 +39,13 @@ type Config struct {
 	// residual Doppler and range sidelobes of a strong target)
 	SidelobeDB    float64
 	SidelobeRange float64
+	// SidelobeBeamDB, when positive, drops a detection that has one at least
+	// that many dB stronger in the same Doppler bin (within one) and beam
+	// (within SidelobeBeamDeg), at any range: the range leakage of a strong
+	// target when the subcarriers used change from slot to slot (7.9). A
+	// weaker object at the same velocity and bearing is then not detected.
+	SidelobeBeamDB  float64
+	SidelobeBeamDeg float64
 
 	TxPowerDBm    float64
 	ElementGainDB float64 // maximum element gain, dBi (TR 38.901 table 7.3-1: 8)

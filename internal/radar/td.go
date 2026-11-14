@@ -370,10 +370,12 @@ func fillGaps(cube *Cube, norm []float64) {
 // has a different complex peak in each (its residual phase is linear in
 // the subcarrier index), and the slot periodic pattern of the scheduler
 // puts copies of it every 1 kHz of Doppler.
+var loadedTenths, keepPercent = 3, 95
+
 func selectREs(used [][]bool, nsc int) {
 	comb := make([]bool, len(used))
-	full := 0
-	count := make([]int, nsc)
+	n := make([]int, len(used))
+	most := 0
 	for l, u := range used {
 		var even, odd int
 		for k, v := range u {
@@ -386,7 +388,19 @@ func selectREs(used [][]bool, nsc int) {
 			}
 		}
 		comb[l] = even > 0 && float64(odd) < 0.05*float64(even)
-		if !comb[l] && even+odd > 7*nsc/10 {
+		n[l] = even + odd
+		if !comb[l] && n[l] > most {
+			most = n[l]
+		}
+	}
+	// the set is taken over the loaded symbols, relative to the fullest of
+	// the CPI: with a partly loaded cell (a UE scheduled on a part of the
+	// band that changes from slot to slot) no symbol fills the band, and
+	// the set is then what the loaded symbols have in common
+	full := 0
+	count := make([]int, nsc)
+	for l, u := range used {
+		if !comb[l] && n[l] > 0 && 10*n[l] > loadedTenths*most {
 			full++
 			for k, v := range u {
 				if v {
@@ -409,9 +423,10 @@ func selectREs(used [][]bool, nsc int) {
 				}
 			}
 		}
-		// a symbol covering a quarter of its set or more keeps the part it
-		// covers; less is dropped (and filled, fillGaps)
-		ok := need > 0 && 4*have >= need
+		// a symbol covering keepPercent of its set or more keeps the set;
+		// less is dropped (and filled, fillGaps), so that every kept symbol
+		// uses the same subcarriers
+		ok := need > 0 && 100*have >= keepPercent*need
 		for k := range u {
 			u[k] = ok && u[k] && set[k] && (!comb[l] || k%2 == 0)
 		}
@@ -432,5 +447,7 @@ func TDBaseline() Config {
 	c.GuardR, c.TrainR = 2, 6
 	// two range resolutions of 19.08 MHz
 	c.SidelobeDB, c.SidelobeRange = 15, 2*geo.SpeedOfLight/(2*19.08e6)
+	// a partly loaded cell: the range leakage of 7.9 at the target's Doppler
+	c.SidelobeBeamDB, c.SidelobeBeamDeg = 10, 3
 	return c
 }
