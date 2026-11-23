@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"log/slog"
 	"math"
 	"sync"
+	"time"
 
 	"github.com/go-zeromq/zmq4"
 )
@@ -81,6 +83,13 @@ func decodeIQ(b []byte) []complex64 {
 type standalone struct {
 	dl zmq4.Socket // REQ to the gNB's tx_port
 	ul zmq4.Socket // REP for the gNB's rx_port
+	// mono, when set, answers the uplink with the monostatic channel of
+	// the transmitted samples instead of zeros (mono.go)
+	mono *mono
+	// idle counts the uplink samples answered with zeros because the
+	// transmitted samples were not there yet (the gNB waits for its receive
+	// side before it transmits further, at the start)
+	idle int
 }
 
 func newStandalone(ctx context.Context, gnbTx, rxListen string) (*standalone, error) {
@@ -123,13 +132,38 @@ func (s *standalone) run(ctx context.Context, sink func([]complex64)) error {
 				return
 			}
 			mu.Lock()
-			for dlTotal+lead-ulTotal <= 0 && ctx.Err() == nil {
+			from, n, echo := ulTotal, 0, false
+			if s.mono != nil {
+				// the echo of sample k needs the transmitted samples to
+				// k + monoAhead: wait for them, up to 200 ms
+				for wait := 0; dlTotal-monoAhead-ulTotal <= 0 && ctx.Err() == nil && wait < 2000; wait++ {
+					mu.Unlock()
+					time.Sleep(100 * time.Microsecond)
+					mu.Lock()
+				}
+				if n = min(23040, dlTotal-monoAhead-ulTotal); n > 0 {
+					echo = true
+				}
+			}
+			for !echo && dlTotal+lead-ulTotal <= 0 && ctx.Err() == nil {
 				cond.Wait()
 			}
-			n := min(23040, dlTotal+lead-ulTotal)
+			if !echo {
+				n = min(23040, dlTotal+lead-ulTotal)
+				if s.mono != nil {
+					s.idle += n
+				}
+			}
 			ulTotal += n
 			mu.Unlock()
-			if err := s.ul.Send(zmq4.NewMsg(make([]byte, 8*n))); err != nil {
+			b := make([]byte, 8*n)
+			if echo {
+				for i, v := range s.mono.receive(int64(from), n) {
+					binary.LittleEndian.PutUint32(b[8*i:], math.Float32bits(real(v)))
+					binary.LittleEndian.PutUint32(b[8*i+4:], math.Float32bits(imag(v)))
+				}
+			}
+			if err := s.ul.Send(zmq4.NewMsg(b)); err != nil {
 				errc <- fmt.Errorf("uplink answer: %w", err)
 				return
 			}
@@ -147,6 +181,9 @@ func (s *standalone) run(ctx context.Context, sink func([]complex64)) error {
 				return
 			}
 			x := decodeIQ(rep.Bytes())
+			if s.mono != nil {
+				s.mono.push(x)
+			}
 			mu.Lock()
 			dlTotal += len(x)
 			mu.Unlock()
@@ -156,6 +193,24 @@ func (s *standalone) run(ctx context.Context, sink func([]complex64)) error {
 			}
 		}
 	}()
+	if s.mono != nil {
+		// the stream positions (radio time, samples) every 2 s
+		go func() {
+			tk := time.NewTicker(2 * time.Second)
+			defer tk.Stop()
+			for ctx.Err() == nil {
+				select {
+				case <-tk.C:
+				case <-ctx.Done():
+					return
+				}
+				mu.Lock()
+				d, u, i := dlTotal, ulTotal, s.idle
+				mu.Unlock()
+				slog.Info("monostatic streams", "dl", d, "ul", u, "dl_minus_ul", d-u, "idle", i)
+			}
+		}()
+	}
 	select {
 	case err := <-errc:
 		return err

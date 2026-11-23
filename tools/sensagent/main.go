@@ -10,12 +10,14 @@ package main
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"flag"
 	"log/slog"
 	"math"
 	"os"
 	"os/signal"
 	"runtime/pprof"
+	"syscall"
 	"time"
 
 	"github.com/Shiva-Marshall/tossi-senf/internal/fakegnb"
@@ -45,6 +47,14 @@ func main() {
 	seed := flag.Uint64("seed", 1, "seed")
 	truth := flag.String("truth", "", "file for the true drone states (JSON lines)")
 	alone := flag.String("standalone", "", "no UE: serve the gNB's uplink on this address (its rx_port) and pull the downlink from -gnb")
+	monoOn := flag.Bool("mono", false, "with -standalone: answer the gNB's uplink with the monostatic channel of its own downlink (echoes of -targets drones, leakage, noise) instead of zeros")
+	iso := flag.Float64("iso", 65, "with -mono: transmit to receive isolation, dB")
+	txDBm := flag.Float64("txpower", 46, "with -mono: transmit power the downlink samples stand for, dBm")
+	nf := flag.Float64("nf", 7, "with -mono: receiver noise figure, dB")
+	gain := flag.Float64("gain", 8, "with -mono: transmit and receive antenna gain, dBi")
+	fc := flag.Float64("fc", 3.75e9, "with -mono: carrier frequency, Hz")
+	fs := flag.Float64("fs", 23.04e6, "with -mono: sample rate, Hz")
+	ulCapture := flag.String("ulcapture", "", "with -mono: write -samples receive samples from -capture-from on to this file (complex float32)")
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	if *replayFile != "" {
@@ -59,7 +69,7 @@ func main() {
 		}
 		return
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	type runner interface {
 		run(context.Context, func([]complex64)) error
@@ -68,7 +78,32 @@ func main() {
 	var t runner
 	var err error
 	if *alone != "" {
-		t, err = newStandalone(ctx, *gnb, *alone)
+		var s *standalone
+		if s, err = newStandalone(ctx, *gnb, *alone); err == nil && *monoOn {
+			c := newCell(geo.Geodetic{Lat: *lat, Lon: *lon, H: *height}, *bearing*radar.Deg, *drones, *seed, radar.TDBaseline())
+			s.mono = newMono(c, *fs, *fc, *iso, *txDBm, *nf, *gain, *seed)
+			if *truth != "" {
+				tf, terr := os.Create(*truth)
+				if terr != nil {
+					log.Error("truth", "err", terr)
+					os.Exit(1)
+				}
+				defer tf.Close()
+				s.mono.truth = json.NewEncoder(tf)
+			}
+			if *ulCapture != "" {
+				uf, uerr := os.Create(*ulCapture)
+				if uerr != nil {
+					log.Error("ulcapture", "err", uerr)
+					os.Exit(1)
+				}
+				defer uf.Close()
+				s.mono.capW, s.mono.capFrom, s.mono.capLeft = uf, int64(*captureFrom**fs), *samples
+			}
+			log.Info("monostatic channel", "drones", len(c.drones), "iso_dB", *iso, "txpower_dBm", *txDBm, "fc", *fc, "fs", *fs)
+			defer func() { log.Info("monostatic channel stopped", "idle_samples", s.idle) }()
+		}
+		t = s
 	} else {
 		t, err = newTap(ctx, *listen, *gnb)
 	}
