@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -81,8 +83,8 @@ func decodeIQ(b []byte) []complex64 {
 // answers the gNB's uplink requests on rxListen with idle samples (zeros),
 // so the gNB's sample clock keeps running.
 type standalone struct {
-	dl zmq4.Socket // REQ to the gNB's tx_port
-	ul zmq4.Socket // REP for the gNB's rx_port
+	dl  zmq4.Socket   // REQ to the gNB's tx_port
+	uls []zmq4.Socket // REP for the gNB's rx_port, rx_port1, ... (port u listens on the first's TCP port + 100 u)
 	// mono, when set, answers the uplink with the monostatic channel of
 	// the transmitted samples instead of zeros (mono.go)
 	mono *mono
@@ -92,10 +94,18 @@ type standalone struct {
 	idle int
 }
 
-func newStandalone(ctx context.Context, gnbTx, rxListen string) (*standalone, error) {
-	s := &standalone{dl: zmq4.NewReq(ctx), ul: zmq4.NewRep(ctx)}
-	if err := s.ul.Listen(rxListen); err != nil {
-		return nil, fmt.Errorf("uplink listen %s: %w", rxListen, err)
+func newStandalone(ctx context.Context, gnbTx, rxListen string, ports int) (*standalone, error) {
+	s := &standalone{dl: zmq4.NewReq(ctx)}
+	for u := range max(1, ports) {
+		addr, err := portPlus(rxListen, 100*u)
+		if err != nil {
+			return nil, err
+		}
+		ul := zmq4.NewRep(ctx)
+		if err := ul.Listen(addr); err != nil {
+			return nil, fmt.Errorf("uplink listen %s: %w", addr, err)
+		}
+		s.uls = append(s.uls, ul)
 	}
 	if err := s.dl.Dial(gnbTx); err != nil {
 		return nil, fmt.Errorf("downlink dial %s: %w", gnbTx, err)
@@ -103,9 +113,21 @@ func newStandalone(ctx context.Context, gnbTx, rxListen string) (*standalone, er
 	return s, nil
 }
 
+// portPlus returns the ZMQ address tcp://host:port with port + d.
+func portPlus(addr string, d int) (string, error) {
+	i := strings.LastIndex(addr, ":")
+	p, err := strconv.Atoi(addr[i+1:])
+	if i < 0 || err != nil {
+		return "", fmt.Errorf("ZMQ address %q has no port", addr)
+	}
+	return addr[:i+1] + strconv.Itoa(p+d), nil
+}
+
 func (s *standalone) close() {
 	_ = s.dl.Close()
-	_ = s.ul.Close()
+	for _, ul := range s.uls {
+		_ = ul.Close()
+	}
 }
 
 // lead is how far, in samples, the idle uplink may run ahead of the
@@ -117,7 +139,7 @@ const lead = 4 * 23040
 // uplink sample count never exceeds the downlink count plus lead, so the
 // gNB's receive side neither starves nor overflows.
 func (s *standalone) run(ctx context.Context, sink func([]complex64)) error {
-	errc := make(chan error, 2)
+	errc := make(chan error, 2+len(s.uls))
 	var mu sync.Mutex
 	cond := sync.NewCond(&mu)
 	var dlTotal, ulTotal int
@@ -125,9 +147,32 @@ func (s *standalone) run(ctx context.Context, sink func([]complex64)) error {
 		<-ctx.Done()
 		cond.Broadcast()
 	}()
+	// ports 1 and up answer with the chunks port 0 computed for them
+	more := make([]chan []byte, len(s.uls))
+	for u := 1; u < len(s.uls); u++ {
+		more[u] = make(chan []byte, 256)
+		go func() {
+			for ctx.Err() == nil {
+				if _, err := s.uls[u].Recv(); err != nil {
+					errc <- fmt.Errorf("uplink %d request: %w", u, err)
+					return
+				}
+				var b []byte
+				select {
+				case b = <-more[u]:
+				case <-ctx.Done():
+					return
+				}
+				if err := s.uls[u].Send(zmq4.NewMsg(b)); err != nil {
+					errc <- fmt.Errorf("uplink %d answer: %w", u, err)
+					return
+				}
+			}
+		}()
+	}
 	go func() {
 		for ctx.Err() == nil {
-			if _, err := s.ul.Recv(); err != nil {
+			if _, err := s.uls[0].Recv(); err != nil {
 				errc <- fmt.Errorf("uplink request: %w", err)
 				return
 			}
@@ -156,14 +201,29 @@ func (s *standalone) run(ctx context.Context, sink func([]complex64)) error {
 			}
 			ulTotal += n
 			mu.Unlock()
-			b := make([]byte, 8*n)
+			bs := make([][]byte, len(s.uls))
+			for u := range bs {
+				bs[u] = make([]byte, 8*n)
+			}
 			if echo {
-				for i, v := range s.mono.receive(int64(from), n) {
-					binary.LittleEndian.PutUint32(b[8*i:], math.Float32bits(real(v)))
-					binary.LittleEndian.PutUint32(b[8*i+4:], math.Float32bits(imag(v)))
+				for u, y := range s.mono.receive(int64(from), n) {
+					if u >= len(bs) {
+						break
+					}
+					for i, v := range y {
+						binary.LittleEndian.PutUint32(bs[u][8*i:], math.Float32bits(real(v)))
+						binary.LittleEndian.PutUint32(bs[u][8*i+4:], math.Float32bits(imag(v)))
+					}
 				}
 			}
-			if err := s.ul.Send(zmq4.NewMsg(b)); err != nil {
+			for u := 1; u < len(bs); u++ {
+				select {
+				case more[u] <- bs[u]:
+				case <-ctx.Done():
+					return
+				}
+			}
+			if err := s.uls[0].Send(zmq4.NewMsg(bs[0])); err != nil {
 				errc <- fmt.Errorf("uplink answer: %w", err)
 				return
 			}

@@ -1,0 +1,244 @@
+// SPDX-FileCopyrightText: 2026 TOSSI Foundation
+// SPDX-License-Identifier: Apache-2.0
+
+// Package sensetap reads the sensing tap of an OCUDU gNB (ocudu branch
+// sensing, lib/phy/lower/sensing_tap.h): a shared memory ring of every
+// transmitted and received baseband buffer with its radio timestamp.
+package sensetap
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+// Record types.
+const (
+	Pad = 0
+	TX  = 1
+	RX  = 2
+)
+
+const (
+	headerBytes  = 4096
+	recordHeader = 32
+	recordMagic  = 0x53454e53
+)
+
+// Record is one baseband buffer: IQ[ch][i] at radio time Timestamp + i
+// samples, scaled from int16 by 1/32767 (the ZMQ radio's float scale).
+type Record struct {
+	Type      uint32
+	Timestamp uint64
+	Seq       uint64
+	IQ        [][]complex64
+}
+
+// Reader follows the ring from the moment it opens (or the start of a
+// restarted gNB's ring).
+type Reader struct {
+	mem      []byte
+	ring     []byte
+	size     uint64
+	pos      uint64
+	SrateHz  float64
+	Lost     uint64 // bytes skipped because the reader fell behind
+	Restarts int
+}
+
+// Open maps the tap file read only. It waits up to wait for the gNB to
+// create it.
+func Open(path string, wait time.Duration) (*Reader, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		r, err := open(path)
+		if err == nil || time.Now().After(deadline) {
+			return r, err
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func open(path string) (*Reader, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if st.Size() <= headerBytes {
+		return nil, fmt.Errorf("sensetap: %s has no ring yet", path)
+	}
+	mem, err := syscall.Mmap(int(f.Fd()), 0, int(st.Size()), syscall.PROT_READ, syscall.MAP_SHARED)
+	if err != nil {
+		return nil, fmt.Errorf("sensetap: mmap %s: %w", path, err)
+	}
+	if string(mem[:8]) != "OCSTAP01" {
+		_ = syscall.Munmap(mem)
+		return nil, fmt.Errorf("sensetap: %s is not a sensing tap", path)
+	}
+	size := binary.LittleEndian.Uint64(mem[16:])
+	if headerBytes+size > uint64(len(mem)) {
+		_ = syscall.Munmap(mem)
+		return nil, fmt.Errorf("sensetap: ring of %d bytes in a %d byte file", size, len(mem))
+	}
+	r := &Reader{mem: mem, ring: mem[headerBytes : headerBytes+size], size: size,
+		SrateHz: math.Float64frombits(binary.LittleEndian.Uint64(mem[24:]))}
+	r.pos = r.writePos()
+	return r, nil
+}
+
+// Close unmaps the file.
+func (r *Reader) Close() error { return syscall.Munmap(r.mem) }
+
+func (r *Reader) writePos() uint64 {
+	return atomic.LoadUint64((*uint64)(unsafe.Pointer(&r.mem[32])))
+}
+
+// ErrNone means no complete record is waiting.
+var ErrNone = errors.New("sensetap: no record")
+
+// Next returns the next record, or ErrNone when the reader has caught up.
+// A reader more than one ring behind skips to the newest data (Lost).
+func (r *Reader) Next() (Record, error) {
+	for {
+		w := r.writePos()
+		if w < r.pos { // the gNB restarted and began a new ring
+			r.pos = 0
+			r.Restarts++
+			continue
+		}
+		if w == r.pos {
+			return Record{}, ErrNone
+		}
+		if w-r.pos > r.size-r.size/4 {
+			r.Lost += w - r.pos
+			r.pos = w
+			continue
+		}
+		off := r.pos % r.size
+		if r.size-off < recordHeader {
+			r.pos += r.size - off
+			continue
+		}
+		h := r.ring[off : off+recordHeader]
+		if binary.LittleEndian.Uint32(h) != recordMagic {
+			r.Lost += w - r.pos
+			r.pos = w
+			continue
+		}
+		typ := binary.LittleEndian.Uint32(h[4:])
+		if typ == Pad {
+			r.pos += r.size - off
+			continue
+		}
+		ts := binary.LittleEndian.Uint64(h[8:])
+		ns := int(binary.LittleEndian.Uint32(h[16:]))
+		nch := int(binary.LittleEndian.Uint32(h[20:]))
+		seq := binary.LittleEndian.Uint64(h[24:])
+		data := uint64(nch * ns * 4)
+		n := recordHeader + (data+7)&^7
+		if off+n > r.size {
+			r.Lost += w - r.pos
+			r.pos = w
+			continue
+		}
+		rec := Record{Type: typ, Timestamp: ts, Seq: seq, IQ: make([][]complex64, nch)}
+		b := r.ring[off+recordHeader : off+recordHeader+data]
+		for ch := range rec.IQ {
+			iq := make([]complex64, ns)
+			for i := range iq {
+				p := b[(ch*ns+i)*4:]
+				iq[i] = complex(float32(int16(binary.LittleEndian.Uint16(p)))/32767, float32(int16(binary.LittleEndian.Uint16(p[2:])))/32767)
+			}
+			rec.IQ[ch] = iq
+		}
+		// the writer may have lapped the record while it was copied
+		if w2 := r.writePos(); w2-r.pos > r.size-r.size/4 {
+			r.Lost += w2 - r.pos
+			r.pos = w2
+			continue
+		}
+		r.pos += n
+		return rec, nil
+	}
+}
+
+// Stream holds the newest samples of one direction by radio timestamp,
+// per channel; gaps between records are zeros.
+type Stream struct {
+	mu  sync.Mutex
+	buf [][]complex64
+	end uint64 // one past the newest sample held
+	n   uint64
+}
+
+// NewStream holds n samples of nch channels.
+func NewStream(nch, n int) *Stream {
+	s := &Stream{n: uint64(n), buf: make([][]complex64, nch)}
+	for i := range s.buf {
+		s.buf[i] = make([]complex64, n)
+	}
+	return s
+}
+
+// Channels returns the number of channels.
+func (s *Stream) Channels() int { return len(s.buf) }
+
+// End returns the radio time one past the newest sample.
+func (s *Stream) End() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.end
+}
+
+// Put stores a record's samples (channels beyond the stream's are ignored).
+func (s *Stream) Put(rec Record) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ns := uint64(len(rec.IQ[0]))
+	// zero a gap between the held samples and this record
+	if rec.Timestamp > s.end && s.end > 0 {
+		for t := s.end; t < rec.Timestamp && t < s.end+s.n; t++ {
+			for ch := range s.buf {
+				s.buf[ch][t%s.n] = 0
+			}
+		}
+	}
+	for ch := range s.buf {
+		if ch >= len(rec.IQ) {
+			break
+		}
+		for i, v := range rec.IQ[ch] {
+			s.buf[ch][(rec.Timestamp+uint64(i))%s.n] = v
+		}
+	}
+	s.end = max(s.end, rec.Timestamp+ns)
+}
+
+// Get copies the samples [from, from+n) of every channel, if held.
+func (s *Stream) Get(from uint64, n int) ([][]complex64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if from+uint64(n) > s.end || s.end-from > s.n {
+		return nil, false
+	}
+	out := make([][]complex64, len(s.buf))
+	for ch := range out {
+		out[ch] = make([]complex64, n)
+		for i := range out[ch] {
+			out[ch][i] = s.buf[ch][(from+uint64(i))%s.n]
+		}
+	}
+	return out, true
+}

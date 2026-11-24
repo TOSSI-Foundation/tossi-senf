@@ -155,3 +155,12 @@ func TestSenseIQSingleTarget(t *testing.T) {
 		t.Fatal("estimate off")
 	}
 }
+
+// The 30 kHz grid at 23.04 Msps: N 768, CP 54, the first symbol of each
+// half subframe 66, 14 symbols in 0.5 ms (11520 samples).
+func TestGridMu1(t *testing.T) {
+	g := GridMu(23.04e6, 1, 51)
+	if g.N != 768 || g.CP != 54 || g.CP0 != 66 || g.HalfSubframe() != 11520 || g.SymbolStart(14) != 11520 || g.SymbolStart(1) != 66+768 {
+		t.Fatalf("grid %+v, half subframe %d", g, g.HalfSubframe())
+	}
+}

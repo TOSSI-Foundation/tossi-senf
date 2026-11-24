@@ -29,7 +29,11 @@ import (
 // units of the transmitted amplitude), the direct transmit to receive
 // leakage at isolation iso dB (TR 38.765 Annex A: 65 or 80 dB, separate
 // arrays), and complex white noise of power P_tx / (P_tx,dBm - N_dBm) with
-// N = -174 dBm/Hz + 10 log10(fs) + NF. One receive port, no array yet.
+// N = -174 dBm/Hz + 10 log10(fs) + NF. With an array (arr.NH x arr.NV
+// receive ports) each echo is multiplied by the array response to the
+// drone (radar.Config.Steering, the receiver's convention), the leakage
+// reaches every port with its own fixed phase, and the noise is
+// independent per port.
 type mono struct {
 	fs, fc float64
 	g      radar.Grid
@@ -37,7 +41,14 @@ type mono struct {
 	amp0   []float64 // G lambda sqrt(sigma) / (4 pi)^1.5 per drone: amplitude = amp0 / R^2
 	leak   float64
 	noise  float64 // noise power relative to the transmitted power
-	rng    *rand.Rand
+	// agcDBFS, when not 0, scales the answer like a receiver's gain
+	// control: the leakage plus noise at agcDBFS of full scale (1.0, which
+	// the ZMQ radio turns into int16 32767)
+	agcDBFS float64
+	rng     *rand.Rand
+	arr     radar.Config // NH, NV, DH, DV of the receive array
+	trp     radar.TRP
+	leakPh  []complex64 // per port
 
 	mu   sync.Mutex
 	hist []complex64 // transmitted samples [base, base+len(hist))
@@ -76,8 +87,26 @@ func newMono(c *cell, fs, fc, isoDB, txDBm, nfDB, gainDBi float64, seed uint64) 
 		sigma := radar.DrawRCS(rng, c.sc.Radio.RCSMeanDBsm, c.sc.Radio.RCSSpreadDB)
 		m.amp0 = append(m.amp0, g*lambda*math.Sqrt(sigma)/math.Pow(4*math.Pi, 1.5))
 	}
+	m.setArray(1, 1, c.bearing)
 	return m
 }
+
+// setArray sets an nh x nv receive array (half wavelength spacing) facing
+// bearing (radians counter clockwise from North).
+func (m *mono) setArray(nh, nv int, bearing float64) {
+	m.arr = radar.Config{NH: nh, NV: nv, DH: 0.5, DV: 0.5}
+	m.trp = radar.TRP{Orient: geo.Orientation{Bearing: bearing}}
+	m.leakPh = make([]complex64, nh*nv)
+	for u := range m.leakPh {
+		m.leakPh[u] = complex64(cmplx.Rect(1, 2*math.Pi*m.rng.Float64()))
+	}
+	if len(m.leakPh) == 1 {
+		m.leakPh[0] = 1
+	}
+}
+
+// ports returns the number of receive ports.
+func (m *mono) ports() int { return max(1, m.arr.NH*m.arr.NV) }
 
 // push appends transmitted samples (radio time = stream position).
 func (m *mono) push(x []complex64) {
@@ -100,9 +129,9 @@ func (m *mono) push(x []complex64) {
 	}
 }
 
-// receive returns the receive samples [from, from+n). The transmitted
+// receive returns the receive samples [from, from+n) of every port. The transmitted
 // samples must be held to from+n+fracTaps/2.
-func (m *mono) receive(from int64, n int) []complex64 {
+func (m *mono) receive(from int64, n int) [][]complex64 {
 	// the echoes are computed on blocks of monoBlock samples of radio time
 	// (delay and amplitude held per block, phase exact per sample), so the
 	// answer does not depend on how the gNB splits its requests
@@ -117,7 +146,11 @@ func (m *mono) receive(from int64, n int) []complex64 {
 	pRef := m.pRef
 	m.mu.Unlock()
 
-	y := make([]complex64, n)
+	nu := m.ports()
+	y := make([][]complex64, nu)
+	for u := range y {
+		y[u] = make([]complex64, n)
+	}
 	off := int(from - lo)
 	t0 := float64(lo) / m.fs
 	parts := make([][]complex64, len(m.drones))
@@ -130,18 +163,39 @@ func (m *mono) receive(from int64, n int) []complex64 {
 		}()
 	}
 	wg.Wait()
-	for _, e := range parts {
-		for k := range y {
-			y[k] += e[int(from-a0)+k]
+	for i, e := range parts {
+		o := m.drones[i]
+		for b := a0; b < a1; b += monoBlock {
+			st := []complex128{1}
+			if nu > 1 {
+				st = m.arr.Steering(m.trp, o.pos((float64(b)+monoBlock/2)/m.fs))
+			}
+			k0, k1 := max(b, from), min(b+monoBlock, from+int64(n))
+			for u := range y {
+				a := complex64(st[u])
+				for k := k0; k < k1; k++ {
+					y[u][k-from] += e[k-a0] * a
+				}
+			}
 		}
 	}
-	l := float32(m.leak)
 	s := math.Sqrt(m.noise * pRef / 2)
-	for k := range y {
-		y[k] += x[off+k]*complex(l, 0) + complex(float32(s*m.rng.NormFloat64()), float32(s*m.rng.NormFloat64()))
+	for u := range y {
+		l := complex64(complex(m.leak, 0)) * m.leakPh[u]
+		for k := range y[u] {
+			y[u][k] += x[off+k]*l + complex(float32(s*m.rng.NormFloat64()), float32(s*m.rng.NormFloat64()))
+		}
+	}
+	if m.agcDBFS != 0 && pRef > 0 {
+		g := float32(math.Pow(10, m.agcDBFS/20) / math.Sqrt(pRef*(m.leak*m.leak+m.noise)))
+		for u := range y {
+			for k := range y[u] {
+				y[u][k] *= complex(g, 0)
+			}
+		}
 	}
 	m.writeTruth(from, n)
-	m.capture(from, y)
+	m.capture(from, y[0])
 	return y
 }
 
@@ -205,13 +259,16 @@ func (m *mono) writeTruth(from int64, n int) {
 	end := float64(from+int64(n)) / m.fs
 	for ; m.nextTruth < end; m.nextTruth += 0.1 {
 		t := m.nextTruth
-		var rs, vs []float64
+		var rs, vs, az, zen []float64
 		for _, o := range m.drones {
 			p, v := o.pos(t), o.vel(t)
-			rs = append(rs, math.Round(p.Norm()*1000)/1000)
-			vs = append(vs, math.Round(p.Dot(v)/p.Norm()*1000)/1000)
+			a, z, r := geo.Angles(p)
+			rs = append(rs, math.Round(r*1000)/1000)
+			vs = append(vs, math.Round(p.Dot(v)/r*1000)/1000)
+			az = append(az, math.Round(a/radar.Deg*1000)/1000)
+			zen = append(zen, math.Round(z/radar.Deg*1000)/1000)
 		}
-		_ = m.truth.Encode(map[string]any{"t": math.Round(t*1e6) / 1e6, "range": rs, "vr": vs})
+		_ = m.truth.Encode(map[string]any{"t": math.Round(t*1e6) / 1e6, "range": rs, "vr": vs, "az": az, "zen": zen})
 	}
 }
 

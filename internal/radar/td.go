@@ -19,30 +19,46 @@ import (
 // beyond the cyclic prefix and the Doppler inside a symbol are physical.
 // The processing then works on the resource elements the gNB used.
 
-// Grid is the OFDM grid of a 15 kHz carrier (mu = 0) at sample rate FS:
-// FFT size N = FS / 15 kHz, cyclic prefix 144 N / 2048, and 160 N / 2048
-// for the first symbol of each half subframe (TS 38.211 5.3.1), 7 symbols
-// per half subframe; NSC used subcarriers centred on the carrier.
+// Grid is the OFDM grid of a carrier at sample rate FS (TS 38.211 5.3.1):
+// FFT size N = FS / SCS, cyclic prefix 144 N / 2048, and 16 kappa more
+// (16 N 2^mu / 2048) for the first symbol of each half subframe, which has
+// 7 * 2^mu symbols; NSC used subcarriers centred on the carrier.
 type Grid struct {
 	FS      float64
 	N       int
 	CP, CP0 int
 	NSC     int
+	// Sym is the number of symbols per half subframe, 7 * 2^mu (0 means 7:
+	// 15 kHz)
+	Sym int
 }
 
-// Grid15k returns the grid at fs with prb resource blocks.
-func Grid15k(fs float64, prb int) Grid {
-	n := int(math.Round(fs / 15e3))
-	return Grid{FS: fs, N: n, CP: 144 * n / 2048, CP0: 160 * n / 2048, NSC: 12 * prb}
+// Grid15k returns the 15 kHz grid at fs with prb resource blocks.
+func Grid15k(fs float64, prb int) Grid { return GridMu(fs, 0, prb) }
+
+// GridMu returns the grid of numerology mu (SCS 15 kHz 2^mu) at fs with prb
+// resource blocks.
+func GridMu(fs float64, mu, prb int) Grid {
+	n := int(math.Round(fs / (15e3 * math.Ldexp(1, mu))))
+	cp := 144 * n / 2048
+	return Grid{FS: fs, N: n, CP: cp, CP0: cp + 16*n<<mu/2048, NSC: 12 * prb, Sym: 7 << mu}
+}
+
+// sym returns the symbols per half subframe.
+func (g Grid) sym() int {
+	if g.Sym == 0 {
+		return 7
+	}
+	return g.Sym
 }
 
 // HalfSubframe returns the samples of a half subframe (0.5 ms).
-func (g Grid) HalfSubframe() int { return g.CP0 + g.N + 6*(g.CP+g.N) }
+func (g Grid) HalfSubframe() int { return g.CP0 + g.N + (g.sym()-1)*(g.CP+g.N) }
 
 // cp returns the cyclic prefix of symbol i (counted from a half subframe
 // boundary).
 func (g Grid) cp(i int) int {
-	if i%7 == 0 {
+	if i%g.sym() == 0 {
 		return g.CP0
 	}
 	return g.CP
@@ -51,7 +67,7 @@ func (g Grid) cp(i int) int {
 // SymbolStart returns where symbol i starts, in samples after a half
 // subframe boundary.
 func (g Grid) SymbolStart(i int) int {
-	q, r := i/7, i%7
+	q, r := i/g.sym(), i%g.sym()
 	s := q * g.HalfSubframe()
 	if r > 0 {
 		s += g.CP0 + g.N + (r-1)*(g.CP+g.N)
@@ -70,7 +86,7 @@ func (g Grid) FindOffset(x []complex64) int {
 	for off := 0; off < hs; off++ {
 		m := 0.0
 		for q := 0; q < k; q++ {
-			for i := 0; i < 7; i++ {
+			for i := 0; i < g.sym(); i++ {
 				s := off + q*hs + g.SymbolStart(i)
 				c := g.cp(i)
 				var acc complex128

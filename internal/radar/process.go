@@ -455,6 +455,9 @@ func (c Config) blank(dets []Detection, static []float64, binR float64) []Detect
 				break
 			}
 		}
+		if !weak && c.TDDPeriod > 0 && tddGhost(c, d, dets, binR) {
+			weak = true
+		}
 		lo := max(0, int(math.Floor((d.Range-c.SidelobeRange)/binR)))
 		hi := min(len(static)-1, int(math.Ceil((d.Range+c.SidelobeRange)/binR)))
 		for n := lo; n <= hi && !weak; n++ {
@@ -469,11 +472,35 @@ func (c Config) blank(dets []Detection, static []float64, binR float64) []Detect
 	return out
 }
 
-// sameBeam reports whether two detections are within deg of each other in
-// direction (angle between their unit vectors).
+// tddGhost reports whether d is a TDD copy of a stronger detection: the
+// uplink part of a TDD pattern of period T carries no downlink, which
+// gates the slow time and puts copies of every target at Doppler offsets
+// of k / T (k = 1, 2, ...; 16 m/s per k for 2.5 ms at 3.75 GHz), a few dB
+// down. A detection within 1.5 range bins of a stronger one and within 1.5
+// Doppler bins of such an offset is dropped. A real second object at that
+// range and exactly that velocity difference is lost too.
+func tddGhost(c Config, d Detection, dets []Detection, binR float64) bool {
+	o := float64(c.Occasions)
+	step := o * c.SlowTime / c.TDDPeriod // Doppler bins per k
+	for _, e := range dets {
+		if e.SNR <= d.SNR || math.Abs(e.Range-d.Range) > 1.5*binR {
+			continue
+		}
+		dd := math.Mod(d.DopplerBin-e.DopplerBin+1.5*o, o) - o/2
+		k := math.Round(dd / step)
+		if k != 0 && math.Abs(dd-k*step) <= 1.5 {
+			return true
+		}
+	}
+	return false
+}
+
+// sameBeam reports whether two detections are within deg degrees of each
+// other in direction (angle between their unit vectors; Az and Zen are in
+// radians).
 func sameBeam(a, b Detection, deg float64) bool {
-	ua := [3]float64{math.Sin(a.Zen*math.Pi/180) * math.Cos(a.Az*math.Pi/180), math.Sin(a.Zen*math.Pi/180) * math.Sin(a.Az*math.Pi/180), math.Cos(a.Zen * math.Pi / 180)}
-	ub := [3]float64{math.Sin(b.Zen*math.Pi/180) * math.Cos(b.Az*math.Pi/180), math.Sin(b.Zen*math.Pi/180) * math.Sin(b.Az*math.Pi/180), math.Cos(b.Zen * math.Pi / 180)}
+	ua := [3]float64{math.Sin(a.Zen) * math.Cos(a.Az), math.Sin(a.Zen) * math.Sin(a.Az), math.Cos(a.Zen)}
+	ub := [3]float64{math.Sin(b.Zen) * math.Cos(b.Az), math.Sin(b.Zen) * math.Sin(b.Az), math.Cos(b.Zen)}
 	return ua[0]*ub[0]+ua[1]*ub[1]+ua[2]*ub[2] >= math.Cos(deg*math.Pi/180)
 }
 

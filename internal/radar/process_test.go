@@ -47,3 +47,15 @@ func TestSingleTarget(t *testing.T) {
 		t.Fatal("estimate off")
 	}
 }
+
+// sameBeam takes radians: 2 degrees apart is the same beam within 3
+// degrees, 5 degrees apart is not.
+func TestSameBeamRadians(t *testing.T) {
+	a := Detection{Az: 30 * deg, Zen: 80 * deg}
+	if !sameBeam(a, Detection{Az: 32 * deg, Zen: 80 * deg}, 3) {
+		t.Fatal("2 degrees apart not the same beam")
+	}
+	if sameBeam(a, Detection{Az: 35 * deg, Zen: 80 * deg}, 3) {
+		t.Fatal("5 degrees apart the same beam")
+	}
+}

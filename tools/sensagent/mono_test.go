@@ -23,6 +23,7 @@ const (
 // with n samples of complex white noise of unit power.
 func testMono(drones []orbit, n int) (*mono, []complex64) {
 	m := &mono{fs: tFS, fc: tFC, g: radar.Grid{FS: tFS}, drones: drones, rng: rand.New(rand.NewPCG(1, 2))}
+	m.setArray(1, 1, 0)
 	for range drones {
 		m.amp0 = append(m.amp0, 1)
 	}
@@ -43,7 +44,7 @@ func TestMonoStaticEcho(t *testing.T) {
 	d := 40 // samples: R = 260.2 m
 	r := float64(d) * geo.SpeedOfLight / (2 * tFS)
 	m, x := testMono([]orbit{{cx: 0, cy: r, r: 0, h: 0, w: 0}}, 20000)
-	y := m.receive(5000, 4000)
+	y := m.receive(5000, 4000)[0]
 	ph := cmplx.Exp(complex(0, -2*math.Pi*math.Mod(tFC*2*r/geo.SpeedOfLight, 1)))
 	var worst float64
 	for k := range y {
@@ -67,7 +68,7 @@ func TestMonoDoppler(t *testing.T) {
 	o := orbit{cx: big, cy: r0, r: big, w: -v / big, ph: math.Pi}
 	m, x := testMono([]orbit{o}, 100000)
 	from, n := int64(2000), 92160
-	y := m.receive(from, n)
+	y := m.receive(from, n)[0]
 	// correlate in 0.25 ms blocks at the (rounded) delay (500 Hz turns an
 	// eighth of a cycle per block, no ambiguity), then the mean phase step
 	var prev complex128
@@ -98,10 +99,10 @@ func TestMonoDoppler(t *testing.T) {
 func TestMonoChunks(t *testing.T) {
 	o := orbit{cx: 100, cy: 400, r: 120, h: 80, w: 0.15, ph: 1}
 	m, _ := testMono([]orbit{o}, 60000)
-	all := m.receive(1000, 50000)
+	all := m.receive(1000, 50000)[0]
 	var got []complex64
 	for from := 1000; from < 51000; from += 7000 {
-		got = append(got, m.receive(int64(from), min(7000, 51000-from))...)
+		got = append(got, m.receive(int64(from), min(7000, 51000-from))[0]...)
 	}
 	for k := range all {
 		if cmplx.Abs(complex128(all[k]-got[k])) > 1e-6*cmplx.Abs(complex128(all[k]))+1e-12 {
@@ -115,14 +116,14 @@ func TestMonoChunks(t *testing.T) {
 func TestMonoLeakNoise(t *testing.T) {
 	m, x := testMono(nil, 200000)
 	m.leak = math.Pow(10, -65.0/20)
-	y := m.receive(0, 100000)
+	y := m.receive(0, 100000)[0]
 	for k := range 1000 {
 		if cmplx.Abs(complex128(y[k]-x[k]*complex(float32(m.leak), 0))) > 1e-9 {
 			t.Fatalf("leakage at %d", k)
 		}
 	}
 	m.leak, m.noise = 0, 1e-3
-	y = m.receive(0, 100000)
+	y = m.receive(0, 100000)[0]
 	var p float64
 	for _, v := range y {
 		p += float64(real(v)*real(v) + imag(v)*imag(v))

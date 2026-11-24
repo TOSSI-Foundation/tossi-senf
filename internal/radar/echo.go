@@ -46,6 +46,10 @@ type Config struct {
 	// weaker object at the same velocity and bearing is then not detected.
 	SidelobeBeamDB  float64
 	SidelobeBeamDeg float64
+	// TDDPeriod, when positive, is the period of the TDD pattern in
+	// seconds: a detection at a Doppler offset of a multiple of 1/TDDPeriod
+	// from a stronger one at the same range is dropped (tddGhost)
+	TDDPeriod float64
 
 	TxPowerDBm    float64
 	ElementGainDB float64 // maximum element gain, dBi (TR 38.901 table 7.3-1: 8)

@@ -17,6 +17,8 @@ import (
 	"os"
 	"os/signal"
 	"runtime/pprof"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -54,6 +56,15 @@ func main() {
 	gain := flag.Float64("gain", 8, "with -mono: transmit and receive antenna gain, dBi")
 	fc := flag.Float64("fc", 3.75e9, "with -mono: carrier frequency, Hz")
 	fs := flag.Float64("fs", 23.04e6, "with -mono: sample rate, Hz")
+	agc := flag.Float64("agc", -15, "with -mono: receiver gain control, leakage plus noise at this many dB of full scale (0: off)")
+	tapPath := flag.String("tap", "", "sidecar mode: read the OCUDU sensing tap (shared memory file), sense monostatically and report to -senf over Ns")
+	mu := flag.Int("mu", 1, "with -tap: numerology (SCS 15 kHz 2^mu)")
+	prb := flag.Int("prb", 51, "with -tap: resource blocks of the carrier")
+	nh := flag.Int("nh", 1, "receive array columns (the gNB's receive ports, nv rows of nh): the sidecar's array (-tap) and the emulator's ports (-standalone; port u on the -standalone TCP port + 100 u)")
+	nv := flag.Int("nv", 1, "receive array rows (see -nh)")
+	rangeOffset := flag.Float64("rangeoffset", 0, "with -tap: metres subtracted from every range (the radio's fixed TX to RX delay; calibrate with a reflector at a known distance)")
+	portPhase := flag.String("portphase", "", "with -tap: receive port phase corrections in degrees, comma separated (calibration)")
+	detsPath := flag.String("dets", "", "with -tap: file for the detections of every CPI (JSON lines, radio time)")
 	ulCapture := flag.String("ulcapture", "", "with -mono: write -samples receive samples from -capture-from on to this file (complex float32)")
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -71,6 +82,17 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *tapPath != "" {
+		err := runSidecar(ctx, sidecarOpts{tap: *tapPath, fs: *fs, mu: *mu, prb: *prb, nh: *nh, nv: *nv,
+			at: geo.Geodetic{Lat: *lat, Lon: *lon, H: *height}, bearing: *bearing * radar.Deg, seed: *seed,
+			senf: *senf, bind: *bind, port: *port, detsPath: *detsPath, maxWaitTap: 60 * time.Second,
+			portPhaseDeg: parseFloats(*portPhase), rangeOffset: *rangeOffset}, log)
+		if err != nil && ctx.Err() == nil {
+			log.Error("sidecar", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	type runner interface {
 		run(context.Context, func([]complex64)) error
 		close()
@@ -79,9 +101,11 @@ func main() {
 	var err error
 	if *alone != "" {
 		var s *standalone
-		if s, err = newStandalone(ctx, *gnb, *alone); err == nil && *monoOn {
+		if s, err = newStandalone(ctx, *gnb, *alone, *nh**nv); err == nil && *monoOn {
 			c := newCell(geo.Geodetic{Lat: *lat, Lon: *lon, H: *height}, *bearing*radar.Deg, *drones, *seed, radar.TDBaseline())
 			s.mono = newMono(c, *fs, *fc, *iso, *txDBm, *nf, *gain, *seed)
+			s.mono.setArray(*nh, *nv, *bearing*radar.Deg)
+			s.mono.agcDBFS = *agc
 			if *truth != "" {
 				tf, terr := os.Create(*truth)
 				if terr != nil {
@@ -181,4 +205,21 @@ func main() {
 		log.Error("tap stopped", "err", err)
 		os.Exit(1)
 	}
+}
+
+// parseFloats parses comma separated numbers ("" gives none).
+func parseFloats(s string) []float64 {
+	var out []float64
+	for _, f := range strings.Split(s, ",") {
+		if f = strings.TrimSpace(f); f == "" {
+			continue
+		}
+		v, err := strconv.ParseFloat(f, 64)
+		if err != nil {
+			slog.Error("not a number", "value", f)
+			os.Exit(2)
+		}
+		out = append(out, v)
+	}
+	return out
 }
