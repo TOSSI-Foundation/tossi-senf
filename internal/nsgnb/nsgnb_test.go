@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"os"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -421,4 +422,47 @@ func TestDSCP(t *testing.T) {
 	if tos>>2 != 46 {
 		t.Fatalf("TOS %#x: DSCP %d, want EF (46)", tos, tos>>2)
 	}
+}
+
+// counting is a Sensor that answers at once and counts its calls.
+type counting struct{ n atomic.Int64 }
+
+func (c *counting) Sense(ctx context.Context) (Result, error) {
+	c.n.Add(1)
+	return Result{Points: []fusion.Point{point(0, 300, 50)}}, nil
+}
+
+// A periodic measurement makes the gNB sense once per report, not all the
+// time (the sensing shares the gNB's CPUs).
+func TestSensingOnDemand(t *testing.T) {
+	p := newPeer(t)
+	c := &counting{}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	go func() {
+		defer close(done)
+		_ = Run(ctx, Config{SenF: "127.0.0.1", Port: p.port, Bind: "127.0.0.1", GNBID: 1, Name: "g",
+			Supported: circle(0, 0, 1000), TRPs: []TRP{{At: origin}}}, c, log)
+	}()
+	defer func() { cancel(); <-done }()
+	p.accept()
+	p.recv()
+	p.send(nsap.NsSetupResponse{SenFName: nsap.Name{Printable: "senf"}})
+	time.Sleep(200 * time.Millisecond)
+	if n := c.n.Load(); n != 0 {
+		t.Fatalf("%d sensing calls without a measurement", n)
+	}
+	p.send(nsap.SensingRequest{MeasurementID: 1, Mode: nsap.ReportingMode{Kind: nsap.ReportPeriodic, Interval: 0}, Area: circle(0, 300, 400), Type: nsap.MeasurePoints})
+	p.recv()
+	reports := 0
+	for end := time.Now().Add(time.Second); time.Now().Before(end); {
+		if _, ok := p.recv().m.(nsap.SensingReport); ok {
+			reports++
+		}
+	}
+	if n := c.n.Load(); n > int64(reports)+2 {
+		t.Fatalf("%d sensing calls for %d reports", n, reports)
+	}
+	t.Logf("%d sensing calls for %d reports", c.n.Load(), reports)
 }

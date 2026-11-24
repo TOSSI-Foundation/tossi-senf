@@ -10,7 +10,9 @@ import (
 	"time"
 )
 
-// hub runs the sensor while any measurement runs and hands every
+// hub runs the sensor on demand while any measurement runs: it senses only
+// while a measurement waits for a result (a periodic one at its reporting
+// time, an event triggered one always), and hands every waiting
 // measurement the newest result: one sensing chain serves all of them.
 type hub struct {
 	s     Sensor
@@ -21,7 +23,9 @@ type hub struct {
 	hist  []numbered     // the newest results, oldest first
 	n     uint64         // results so far
 	ch    chan struct{}  // closed when a result arrives
-	at    time.Time      // when the last result arrived (or sensing began)
+	at    time.Time      // when the last result arrived, or the wait for one began
+	wait  bool           // a measurement waits for a result newer than the last
+	want  chan struct{}  // a measurement began to wait
 	wg    sync.WaitGroup // the sensing goroutine
 }
 
@@ -31,7 +35,7 @@ type numbered struct {
 }
 
 func newHub(s Sensor, log *slog.Logger) *hub {
-	return &hub{s: s, log: log, ch: make(chan struct{})}
+	return &hub{s: s, log: log, ch: make(chan struct{}), want: make(chan struct{}, 1)}
 }
 
 // acquire starts the sensor for a new measurement.
@@ -64,6 +68,17 @@ func (h *hub) release() {
 
 func (h *hub) run(ctx context.Context) {
 	for ctx.Err() == nil {
+		h.mu.Lock()
+		idle := !h.wait
+		h.mu.Unlock()
+		if idle {
+			select {
+			case <-ctx.Done():
+				return
+			case <-h.want:
+			}
+			continue
+		}
 		res, err := h.s.Sense(ctx)
 		if err != nil {
 			if ctx.Err() == nil {
@@ -77,6 +92,7 @@ func (h *hub) run(ctx context.Context) {
 		}
 		h.mu.Lock()
 		h.at = time.Now()
+		h.wait = false // every waiter has its result now
 		h.n++
 		h.hist = append(h.hist, numbered{res, h.n})
 		if len(h.hist) > keep {
@@ -117,6 +133,14 @@ func (h *hub) next(ctx context.Context, stop <-chan struct{}, after uint64, ever
 			h.mu.Unlock()
 			return r, true
 		}
+		if !h.wait {
+			h.wait = true
+			h.at = time.Now()
+			select {
+			case h.want <- struct{}{}:
+			default:
+			}
+		}
 		ch := h.ch
 		h.mu.Unlock()
 		select {
@@ -133,7 +157,7 @@ func (h *hub) next(ctx context.Context, stop <-chan struct{}, after uint64, ever
 func (h *hub) stale() time.Duration {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.users == 0 {
+	if h.users == 0 || !h.wait {
 		return 0
 	}
 	return time.Since(h.at)
