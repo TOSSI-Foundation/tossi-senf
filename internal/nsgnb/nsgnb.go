@@ -148,7 +148,7 @@ func (g *gnb) id() nsap.GlobalGNBID {
 }
 
 // run connects, sets up and serves until the association ends. It returns
-// the Time to Wait of an NS SETUP FAILURE (TS 38.483 8.1.1).
+// the Time to Wait of an NS SETUP FAILURE (TS 38.483 8.2.1).
 func (g *gnb) run(ctx context.Context) (time.Duration, error) {
 	conn, err := ns.Dial(g.cfg.SenF, g.cfg.Port, nofStreams, g.cfg.Bind)
 	if err != nil {
@@ -165,13 +165,13 @@ func (g *gnb) run(ctx context.Context) (time.Duration, error) {
 	go func() {
 		<-inner.Done()
 		if ctx.Err() != nil {
-			// the gNB stops sensing: tell the SenF (TS 38.483 8.2.4)
+			// the gNB stops sensing: tell the SenF (TS 38.483 8.3.2)
 			g.endAll(nsap.Cause{Group: nsap.CauseRadioNetwork, Value: nsap.RadioMeasurementStoppedByGNB})
 		}
 		_ = conn.Close()
 	}()
 	// a measurement whose sensor has stopped giving results is ended by
-	// the gNB (TS 38.483 8.2.4)
+	// the gNB (TS 38.483 8.3.2)
 	go func() {
 		t := time.NewTicker(time.Second)
 		defer t.Stop()
@@ -187,7 +187,7 @@ func (g *gnb) run(ctx context.Context) (time.Duration, error) {
 			}
 		}
 	}()
-	// Ns Setup is the first NsAP procedure (TS 38.483 8.1.1)
+	// Ns Setup is the first NsAP procedure (TS 38.483 8.2.1)
 	if err := g.send(g.setupRequest(), streamCommon); err != nil {
 		return 0, err
 	}
@@ -256,7 +256,7 @@ func protocolCause(v int) *nsap.Cause { return &nsap.Cause{Group: nsap.CauseProt
 func (g *gnb) handle(ctx context.Context, raw []byte) (time.Duration, bool) {
 	m, p, err := nsap.Parse(raw)
 	if err != nil {
-		// TS 38.483 8.1.3: an error in an incoming message that cannot
+		// TS 38.483 8.2.3: an error in an incoming message that cannot
 		// be answered with a failure message gets an ERROR INDICATION
 		g.log.Warn("nsgnb: PDU not understood", "err", err)
 		ei := nsap.ErrorIndication{Cause: protocolCause(nsap.ProtoTransferSyntaxError)}
@@ -285,7 +285,7 @@ func (g *gnb) handle(ctx context.Context, raw []byte) (time.Duration, bool) {
 	case nsap.NsSetupFailure:
 		var wait time.Duration
 		if x.TimeToWait >= 0 && x.TimeToWait < len(nsap.TimeToWaitSeconds) {
-			// "the gNB shall wait at least for the indicated time" (8.1.1)
+			// "the gNB shall wait at least for the indicated time" (8.2.1)
 			wait = time.Duration(nsap.TimeToWaitSeconds[x.TimeToWait]) * time.Second
 		}
 		g.log.Warn("nsgnb: Ns setup refused", "cause", x.Cause, "time_to_wait", wait)
@@ -306,7 +306,7 @@ func (g *gnb) handle(ctx context.Context, raw []byte) (time.Duration, bool) {
 	case nsap.SensingModificationRequest:
 		g.modify(x)
 	case nsap.SensingAbort:
-		// 8.2.5: terminate the measurement and release its resources
+		// 8.3.1: terminate the measurement and release its resources
 		g.stop(x.MeasurementID)
 	default:
 		g.sendOrLog(nsap.ErrorIndication{Cause: protocolCause(nsap.ProtoMessageNotCompatibleWithState)}, streamCommon)
@@ -320,7 +320,7 @@ type measurement struct {
 	mode   nsap.ReportingMode
 	mu     sync.Mutex
 	target area.Area
-	perf   *nsap.PerfParams // FFS in TS 38.483 8.2.2: kept, not used
+	perf   *nsap.PerfParams // FFS in TS 38.483 8.3.3: kept, not used
 	stop   chan struct{}
 	from   uint64 // the hub's result count at the request
 }
@@ -343,7 +343,7 @@ func (g *gnb) targetArea(a nsap.Area) (area.Area, bool) {
 
 func radioCause(v int) nsap.Cause { return nsap.Cause{Group: nsap.CauseRadioNetwork, Value: v} }
 
-// initiate serves SENSING REQUEST (TS 38.483 8.2.2).
+// initiate serves SENSING REQUEST (TS 38.483 8.3.3).
 func (g *gnb) initiate(ctx context.Context, x nsap.SensingRequest) {
 	fail := func(c nsap.Cause) {
 		g.sendOrLog(nsap.SensingFailure{MeasurementID: x.MeasurementID, Cause: c}, streamCommon)
@@ -370,7 +370,7 @@ func (g *gnb) initiate(ctx context.Context, x nsap.SensingRequest) {
 	g.mu.Unlock()
 	g.hub.acquire()
 	if x.Mode.Kind == nsap.ReportOneTime {
-		// the result in the SENSING RESPONSE (8.2.2)
+		// the result in the SENSING RESPONSE (8.3.3)
 		go func() {
 			defer g.hub.release()
 			defer g.forget(m.id)
@@ -384,7 +384,7 @@ func (g *gnb) initiate(ctx context.Context, x nsap.SensingRequest) {
 		}()
 		return
 	}
-	// periodic or event triggered: confirm, then report (8.2.2)
+	// periodic or event triggered: confirm, then report (8.3.3)
 	if err := g.send(nsap.SensingResponse{MeasurementID: m.id}, streamCommon); err != nil {
 		g.forget(m.id)
 		g.hub.release()
@@ -492,7 +492,7 @@ func (g *gnb) results(res Result, target area.Area) nsap.Results {
 	return out
 }
 
-// modify serves SENSING MODIFICATION REQUEST (TS 38.483 8.2.3): the gNB
+// modify serves SENSING MODIFICATION REQUEST (TS 38.483 8.3.4): the gNB
 // applies the new target area, or answers SENSING MODIFICATION FAILURE.
 func (g *gnb) modify(x nsap.SensingModificationRequest) {
 	g.mu.Lock()
@@ -554,7 +554,7 @@ func (g *gnb) stopAll() {
 }
 
 // endAll ends every running measurement with SENSING FAILURE INDICATION
-// (TS 38.483 8.2.4: the SenF then considers them terminated).
+// (TS 38.483 8.3.2: the SenF then considers them terminated).
 func (g *gnb) endAll(c nsap.Cause) {
 	g.mu.Lock()
 	ms := g.meas

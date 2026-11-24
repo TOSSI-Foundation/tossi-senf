@@ -160,7 +160,7 @@ func up(t *testing.T, cfgf func(*Config)) (*peer, script, context.CancelFunc, ns
 	x := p.recv()
 	req, ok := x.m.(nsap.NsSetupRequest)
 	if !ok {
-		t.Fatalf("first PDU %T, want NS SETUP REQUEST (TS 38.483 8.1.1)", x.m)
+		t.Fatalf("first PDU %T, want NS SETUP REQUEST (TS 38.483 8.2.1)", x.m)
 	}
 	if x.ppid != 77 || x.stream != streamCommon {
 		t.Fatalf("setup on stream %d ppid %d", x.stream, x.ppid)
@@ -219,7 +219,7 @@ func TestOneTime(t *testing.T) {
 	x := p.recv()
 	r, ok := x.m.(nsap.SensingResponse)
 	if !ok || r.MeasurementID != 1 || r.Results == nil {
-		t.Fatalf("%T %+v, want SENSING RESPONSE with the result (TS 38.483 8.2.2)", x.m, x.m)
+		t.Fatalf("%T %+v, want SENSING RESPONSE with the result (TS 38.483 8.3.3)", x.m, x.m)
 	}
 	// the point outside the target area is not reported
 	if points(*r.Results) != 1 || r.Results.TRPs[0].Time.SFN != 517 || r.Results.TRPs[0].Time.Slot != 13 {
@@ -276,7 +276,7 @@ func TestRequestRefused(t *testing.T) {
 		x := p.recv()
 		f, ok := x.m.(nsap.SensingFailure)
 		if !ok || f.MeasurementID != tc.req.MeasurementID || f.Cause != tc.cause {
-			t.Fatalf("%T %+v, want SENSING FAILURE %+v (TS 38.483 8.2.2)", x.m, x.m, tc.cause)
+			t.Fatalf("%T %+v, want SENSING FAILURE %+v (TS 38.483 8.3.3)", x.m, x.m, tc.cause)
 		}
 	}
 	// a measurement ID in use
@@ -303,7 +303,7 @@ func TestModification(t *testing.T) {
 	if f, ok := p.recv().m.(nsap.SensingModificationFailure); !ok || f.Cause.Value != nsap.RadioRequestedAreaNotSupported {
 		t.Fatal("unsupported area accepted")
 	}
-	// the gNB applies the new target area (TS 38.483 8.2.3)
+	// the gNB applies the new target area (TS 38.483 8.3.4)
 	west := circle(-400, 0, 200)
 	p.send(nsap.SensingModificationRequest{MeasurementID: 6, Area: &west})
 	if _, ok := p.recv().m.(nsap.SensingModificationResponse); !ok {
@@ -344,7 +344,7 @@ func TestErrorIndication(t *testing.T) {
 	x := p.recv()
 	e, ok := x.m.(nsap.ErrorIndication)
 	if !ok || e.Cause == nil || e.Cause.Group != nsap.CauseProtocol {
-		t.Fatalf("%T %+v, want ERROR INDICATION (TS 38.483 8.1.3)", x.m, x.m)
+		t.Fatalf("%T %+v, want ERROR INDICATION (TS 38.483 8.2.3)", x.m, x.m)
 	}
 }
 
@@ -376,7 +376,7 @@ func TestBeforeSetupAndTimeToWait(t *testing.T) {
 		t.Fatal("no new setup")
 	}
 	if d := time.Since(refused); d < time.Second {
-		t.Fatalf("set up again after %v, the Time to Wait is 1 s (TS 38.483 8.1.1)", d)
+		t.Fatalf("set up again after %v, the Time to Wait is 1 s (TS 38.483 8.2.1)", d)
 	}
 }
 
@@ -389,7 +389,7 @@ func TestFailureIndicationOnStop(t *testing.T) {
 	x := p.recv()
 	f, ok := x.m.(nsap.SensingFailureIndication)
 	if !ok || f.MeasurementID != 8 || f.Cause.Value != nsap.RadioMeasurementStoppedByGNB {
-		t.Fatalf("%T %+v, want SENSING FAILURE INDICATION (TS 38.483 8.2.4)", x.m, x.m)
+		t.Fatalf("%T %+v, want SENSING FAILURE INDICATION (TS 38.483 8.3.2)", x.m, x.m)
 	}
 }
 
