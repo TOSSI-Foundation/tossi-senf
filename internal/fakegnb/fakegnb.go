@@ -49,6 +49,8 @@ type Network struct {
 	// start of the gNB names (default fake-gnb).
 	IDBase     int
 	NamePrefix string
+	// IDBits is the length of the gNB ID in bits (22 to 32, default 22).
+	IDBits int
 	// Points, when set, makes the points of a round instead of the
 	// scenario's models (waveform mode, used by the sensing agent on a real
 	// downlink): st is the scenario time asked for; it returns the points
@@ -98,7 +100,7 @@ func (n *Network) Run(ctx context.Context, addr string, port int) error {
 	for k, trps := range n.Sites() {
 		g := &gnb{
 			net: n, index: k, trps: trps, meas: map[int]chan struct{}{},
-			id: nsap.GlobalGNBID{PLMN: [3]byte{0x00, 0xf1, 0x10}, ID: uint32(n.idBase() + k), Bits: 22},
+			id: nsap.GlobalGNBID{PLMN: [3]byte{0x00, 0xf1, 0x10}, ID: uint32(n.idBase() + k), Bits: n.idBits()},
 		}
 		g.log = n.Log.With("gnb", g.id.ID)
 		conn, err := ns.Dial(addr, port, 4, n.Bind)
@@ -321,6 +323,13 @@ func (n *Network) idBase() int {
 		return n.IDBase
 	}
 	return 100
+}
+
+func (n *Network) idBits() int {
+	if n.IDBits >= 22 && n.IDBits <= 32 {
+		return n.IDBits
+	}
+	return 22
 }
 
 func (n *Network) namePrefix() string {

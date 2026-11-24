@@ -24,6 +24,7 @@ import (
 
 	"github.com/Shiva-Marshall/tossi-senf/internal/fakegnb"
 	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
+	"github.com/Shiva-Marshall/tossi-senf/internal/monosense"
 	"github.com/Shiva-Marshall/tossi-senf/internal/radar"
 )
 
@@ -83,10 +84,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if *tapPath != "" {
-		err := runSidecar(ctx, sidecarOpts{tap: *tapPath, fs: *fs, mu: *mu, prb: *prb, nh: *nh, nv: *nv,
-			at: geo.Geodetic{Lat: *lat, Lon: *lon, H: *height}, bearing: *bearing * radar.Deg, seed: *seed,
-			senf: *senf, bind: *bind, port: *port, detsPath: *detsPath, maxWaitTap: 60 * time.Second,
-			portPhaseDeg: parseFloats(*portPhase), rangeOffset: *rangeOffset}, log)
+		err := monosense.Run(ctx, monosense.Options{Tap: *tapPath, FS: *fs, Mu: *mu, PRB: *prb, NH: *nh, NV: *nv,
+			Lat: *lat, Lon: *lon, Height: *height, BearingDeg: *bearing, Seed: *seed,
+			SenF: *senf, Bind: *bind, Port: *port, Dets: *detsPath, TapWait: 60 * time.Second,
+			PortPhaseDeg: parseFloats(*portPhase), RangeOffset: *rangeOffset}, nil, log)
 		if err != nil && ctx.Err() == nil {
 			log.Error("sidecar", "err", err)
 			os.Exit(1)

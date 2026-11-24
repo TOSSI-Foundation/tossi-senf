@@ -406,16 +406,24 @@ func (c Config) Detect(t TRP, cube *Cube) []Detection {
 		det.SigR = math.Max(c.SigmaFactorR*geo.SpeedOfLight/(4*math.Pi*df)*math.Sqrt(6/(u*rho*(nsc*nsc-1))), c.FloorR)
 		det.SigVr = math.Max(c.SigmaFactorV*lam/(4*math.Pi*c.Trs())*math.Sqrt(6/(u*rho*(oo*oo-1))), c.FloorV)
 		nh, nv := float64(c.NH), float64(c.NV)
-		sPsiH := math.Sqrt(6/(nv*rho*nh*(nh*nh-1))) / (2 * math.Pi)
-		sPsiV := math.Sqrt(6/(nh*rho*nv*(nv*nv-1))) / (2 * math.Pi)
+		// one element along an axis resolves no angle on it: the spatial
+		// frequency is unknown over its whole period (not 6/0, which turns
+		// into NaN below where a is 0)
+		sPsiH, sPsiV := 1.0, 1.0
+		if nh > 1 {
+			sPsiH = math.Sqrt(6/(nv*rho*nh*(nh*nh-1))) / (2 * math.Pi)
+		}
+		if nv > 1 {
+			sPsiV = math.Sqrt(6/(nh*rho*nv*(nv*nv-1))) / (2 * math.Pi)
+		}
 		sth := math.Max(math.Sin(det.ThetaLCS), 1e-3)
 		sTheta := sPsiV / c.DV / sth
 		cph := math.Max(math.Abs(math.Cos(det.PhiLCS)), 1e-3)
 		a := math.Cos(det.ThetaLCS) * math.Sin(det.PhiLCS)
 		sy := sPsiH / c.DH
 		sPhi := math.Sqrt(sy*sy+a*a*sTheta*sTheta) / (sth * cph)
-		det.SigAz = math.Max(c.SigmaFactorA*sPhi, c.FloorA)
-		det.SigZen = math.Max(c.SigmaFactorA*sTheta, c.FloorA)
+		det.SigAz = min(math.Max(c.SigmaFactorA*sPhi, c.FloorA), math.Pi)
+		det.SigZen = min(math.Max(c.SigmaFactorA*sTheta, c.FloorA), math.Pi/2)
 		out = append(out, det)
 	}
 	// strongest map cell per range bin over every Doppler bin, the notch

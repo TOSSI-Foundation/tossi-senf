@@ -56,7 +56,12 @@ func PointFrom(p nsap.Point, trp int, d Defaults) fusion.Point {
 // PointTo converts a fusion point to NsAP units, rounding and clamping to
 // the ranges of PointItem.
 func PointTo(p fusion.Point) nsap.Point {
+	// a value that is not a number encodes as hi (for an uncertainty: as
+	// large as the IE allows)
 	clamp := func(v float64, lo, hi int) int {
+		if math.IsNaN(v) {
+			return hi
+		}
 		return int(math.Max(float64(lo), math.Min(float64(hi), math.Round(v))))
 	}
 	az := math.Mod(p.Az/deg, 360)

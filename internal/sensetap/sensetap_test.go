@@ -155,3 +155,36 @@ func TestTapWrapAndStream(t *testing.T) {
 		t.Fatal("overrun not counted")
 	}
 }
+
+// A reader of the gNB's own memory (sensing inside the gNB process) sees
+// the rate once the lower PHY writes it, and the records written after it
+// was created.
+func TestFromMemory(t *testing.T) {
+	w := newWriter(t, filepath.Join(t.TempDir(), "tap"), 1<<16)
+	binary.LittleEndian.PutUint64(w.mem[24:], 0) // the rate is not known yet
+	r, err := FromMemory(w.mem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Srate() != 0 {
+		t.Fatalf("srate %g before the lower PHY", r.Srate())
+	}
+	binary.LittleEndian.PutUint64(w.mem[24:], math.Float64bits(30.72e6))
+	if r.Srate() != 30.72e6 {
+		t.Fatalf("srate %g", r.Srate())
+	}
+	w.write(RX, 500, samples(500, 4, 300))
+	rec, err := r.Next()
+	if err != nil || rec.Timestamp != 500 || len(rec.IQ) != 4 || len(rec.IQ[3]) != 300 {
+		t.Fatalf("record %v %d ports, err %v", rec.Timestamp, len(rec.IQ), err)
+	}
+	if _, err := FromMemory(w.mem[:100]); err == nil {
+		t.Fatal("short memory accepted")
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if w.mem[0] != 'O' { // Close left the gNB's memory mapped
+		t.Fatal("memory changed")
+	}
+}

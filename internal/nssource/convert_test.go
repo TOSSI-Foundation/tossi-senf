@@ -7,6 +7,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
 	"github.com/Shiva-Marshall/tossi-senf/internal/gad"
 	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
 	"github.com/Shiva-Marshall/tossi-senf/internal/nsap"
@@ -53,5 +54,18 @@ func TestTRPPositionVariance(t *testing.T) {
 	q := gad.HALatStep * n
 	if d := trp.PosVar[1] - q*q/12 - s*s; math.Abs(d) > 1e-12 {
 		t.Fatalf("uncertainty term off by %g", d)
+	}
+}
+
+// A value that is not a number still encodes: the uncertainty as large as
+// the IE allows.
+func TestPointToNaN(t *testing.T) {
+	p := PointTo(fusion.Point{Range: 100, Az: 0.2, Zen: 1.5, SigR: 0.1, SigVr: 0.1, SigAz: math.NaN(), SigZen: math.NaN(), Power: 10})
+	if p.Uncertainty.Azimuth != 3600 || p.Uncertainty.Zenith != 3600 {
+		t.Fatalf("uncertainty %+v", *p.Uncertainty)
+	}
+	if _, err := nsap.Encode(nsap.SensingReport{MeasurementID: 1, Results: nsap.Results{TRPs: []nsap.TRPMeasurement{{TRPID: 1,
+		Time: nsap.TimeStamp{SCS: 1}, Ports: []nsap.PortPoints{{Points: []nsap.Point{p}}}}}}}); err != nil {
+		t.Fatal(err)
 	}
 }

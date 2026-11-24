@@ -49,6 +49,7 @@ type Reader struct {
 	size     uint64
 	pos      uint64
 	SrateHz  float64
+	mapped   bool
 	Lost     uint64 // bytes skipped because the reader fell behind
 	Restarts int
 }
@@ -83,23 +84,45 @@ func open(path string) (*Reader, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sensetap: mmap %s: %w", path, err)
 	}
-	if string(mem[:8]) != "OCSTAP01" {
+	r, err := FromMemory(mem)
+	if err != nil {
 		_ = syscall.Munmap(mem)
-		return nil, fmt.Errorf("sensetap: %s is not a sensing tap", path)
+		return nil, fmt.Errorf("sensetap: %s: %w", path, err)
+	}
+	r.mapped = true
+	return r, nil
+}
+
+// FromMemory reads a tap whose header and ring are already in this
+// process's memory (the gNB's own ring, when the sensing runs inside the
+// gNB process). mem must stay valid while the reader is used.
+func FromMemory(mem []byte) (*Reader, error) {
+	if len(mem) <= headerBytes || string(mem[:8]) != "OCSTAP01" {
+		return nil, errors.New("not a sensing tap")
 	}
 	size := binary.LittleEndian.Uint64(mem[16:])
 	if headerBytes+size > uint64(len(mem)) {
-		_ = syscall.Munmap(mem)
-		return nil, fmt.Errorf("sensetap: ring of %d bytes in a %d byte file", size, len(mem))
+		return nil, fmt.Errorf("ring of %d bytes in %d bytes of memory", size, len(mem))
 	}
-	r := &Reader{mem: mem, ring: mem[headerBytes : headerBytes+size], size: size,
-		SrateHz: math.Float64frombits(binary.LittleEndian.Uint64(mem[24:]))}
+	r := &Reader{mem: mem, ring: mem[headerBytes : headerBytes+size], size: size}
+	r.SrateHz = r.Srate()
 	r.pos = r.writePos()
 	return r, nil
 }
 
-// Close unmaps the file.
-func (r *Reader) Close() error { return syscall.Munmap(r.mem) }
+// Srate reads the sample rate from the header now: 0 until the gNB's lower
+// PHY has started (the gNB may create the ring before it knows the rate).
+func (r *Reader) Srate() float64 {
+	return math.Float64frombits(atomic.LoadUint64((*uint64)(unsafe.Pointer(&r.mem[24]))))
+}
+
+// Close unmaps the file (a reader of FromMemory leaves the memory alone).
+func (r *Reader) Close() error {
+	if !r.mapped {
+		return nil
+	}
+	return syscall.Munmap(r.mem)
+}
 
 func (r *Reader) writePos() uint64 {
 	return atomic.LoadUint64((*uint64)(unsafe.Pointer(&r.mem[32])))

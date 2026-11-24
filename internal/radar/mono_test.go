@@ -107,6 +107,14 @@ func TestSenseMono(t *testing.T) {
 				t.Fatal("no detection")
 			}
 			best := bestDet(dets)
+			for _, d := range dets {
+				// a single element axis resolves no angle, but every value is a number
+				for _, v := range []float64{d.Range, d.Vr, d.Az, d.Zen, d.SigR, d.SigVr, d.SigAz, d.SigZen} {
+					if math.IsNaN(v) || math.IsInf(v, 0) {
+						t.Fatalf("detection with a value that is not finite: %+v", d)
+					}
+				}
+			}
 			mid := pos.Add(vel.Scale(float64(pre+g.SymbolStart(c.Occasions/2)) / g.FS))
 			taz, tzen, tr := geo.Angles(mid)
 			vr := mid.Dot(vel) / mid.Norm()
