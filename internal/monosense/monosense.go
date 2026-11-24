@@ -22,16 +22,14 @@ import (
 	"log/slog"
 	"math"
 	"math/cmplx"
-	"math/rand/v2"
 	"os"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/fakegnb"
 	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
 	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
+	"github.com/Shiva-Marshall/tossi-senf/internal/nsgnb"
 	"github.com/Shiva-Marshall/tossi-senf/internal/radar"
 	"github.com/Shiva-Marshall/tossi-senf/internal/sensetap"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sim"
 )
 
 // Options configures the sensing function. The JSON names are the ones the
@@ -58,10 +56,23 @@ type Options struct {
 	SenF string `json:"senf_addr"`
 	Port int    `json:"senf_port"`
 	Bind string `json:"bind_addr"`
-	// The gNB's identity on Ns.
+	// SCTP ppid of NsAP (not assigned by IANA yet) and the DSCP of the
+	// association's packets (0: unmarked).
+	PPID uint32 `json:"ppid"`
+	DSCP int    `json:"dscp"`
+	// The gNB's identity on Ns: its PLMN (MCC and MNC digits, for example
+	// "00101"), gNB ID and name.
+	PLMN      string `json:"plmn"`
 	GNBID     int    `json:"gnb_id"`
 	GNBIDBits int    `json:"gnb_id_bit_length"`
 	Name      string `json:"ran_node_name"`
+	// The supported sensing area sent in Ns Setup: a circle of this radius
+	// around the TRP (m) and an altitude band (m above the ellipsoid).
+	AreaRadius float64 `json:"area_radius_m"`
+	AreaMinAlt float64 `json:"area_min_altitude_m"`
+	AreaMaxAlt float64 `json:"area_max_altitude_m"`
+	// PosUncertainty is the 68 % uncertainty of the TRP position, m.
+	PosUncertainty float64 `json:"position_uncertainty_m"`
 	// Calibration: per receive port phase corrections (degrees) and the
 	// radio's fixed TX to RX delay as metres subtracted from every range.
 	PortPhaseDeg []float64 `json:"port_phase_deg"`
@@ -92,6 +103,15 @@ func (o *Options) defaults() {
 	if o.Seed == 0 {
 		o.Seed = 1
 	}
+	if o.PLMN == "" {
+		o.PLMN = "00101"
+	}
+	if o.AreaRadius == 0 {
+		o.AreaRadius = 1000
+	}
+	if o.AreaMinAlt == 0 && o.AreaMaxAlt == 0 {
+		o.AreaMinAlt, o.AreaMaxAlt = -100, 1000
+	}
 	if o.Retry == 0 {
 		o.Retry = 5 * time.Second
 	}
@@ -102,7 +122,6 @@ func (o *Options) defaults() {
 
 // sensor is the per CPI processing.
 type sensor struct {
-	ctx     context.Context
 	cfg     radar.Config
 	g       radar.Grid
 	trp     radar.TRP
@@ -116,6 +135,10 @@ type sensor struct {
 	// portRot multiplies receive port u (the calibration of PortPhaseDeg)
 	portRot     []complex64
 	rangeOffset float64
+	tapr        *sensetap.Reader
+	start       time.Time // radio time 0 on the wall clock (the NTP time of the reports)
+	sfnChecked  bool
+	warnedSFN   bool
 }
 
 // Run senses until ctx ends. mem, when not nil, is the gNB's ring in this
@@ -153,7 +176,7 @@ func Run(ctx context.Context, o Options, mem []byte, log *slog.Logger) error {
 	nu := o.NH * o.NV
 	at := geo.Geodetic{Lat: o.Lat, Lon: o.Lon, H: o.Height}
 	bearing := o.BearingDeg * radar.Deg
-	s := &sensor{ctx: ctx, cfg: cfg, g: g, trp: radar.TRP{Orient: geo.Orientation{Bearing: bearing}}, at: at, bearing: bearing,
+	s := &sensor{cfg: cfg, g: g, trp: radar.TRP{Orient: geo.Orientation{Bearing: bearing}}, at: at, bearing: bearing,
 		log: log, tx: sensetap.NewStream(1, int(2*fs)), rx: sensetap.NewStream(nu, int(2*fs)), rangeOffset: o.RangeOffset}
 	for u := range nu {
 		ph := 0.0
@@ -179,38 +202,25 @@ func Run(ctx context.Context, o Options, mem []byte, log *slog.Logger) error {
 		s.read(ctx, r, nu)
 	}()
 
-	sc := scenario(at, bearing, cfg)
-	start := time.Now()
-	for ctx.Err() == nil {
-		n := fakegnb.NewNetwork(sc, start, o.Seed, log)
-		n.Waveform, n.Points, n.Bind = &cfg, s.points, o.Bind
-		n.IDBase, n.IDBits, n.NamePrefix = o.GNBID, o.GNBIDBits, o.Name
-		log.Info("sensing: connecting to the SenF over Ns", "gnb_id", o.GNBID, "senf", fmt.Sprintf("%s:%d", o.SenF, o.Port))
-		err := n.Run(ctx, o.SenF, o.Port)
-		if ctx.Err() != nil {
-			break
-		}
-		log.Warn("sensing: Ns association ended, retrying", "err", err, "in", o.Retry)
-		select {
-		case <-ctx.Done():
-		case <-time.After(o.Retry):
-		}
+	plmn, err := PLMNBCD(o.PLMN)
+	if err != nil {
+		return err
+	}
+	s.tapr, s.start = r, time.Now()
+	ncfg := nsgnb.Config{
+		SenF: o.SenF, Port: o.Port, Bind: o.Bind, PPID: o.PPID, DSCP: o.DSCP,
+		PLMN: plmn, GNBID: uint32(o.GNBID), IDBits: o.GNBIDBits, Name: o.Name,
+		Supported: CircleArea(at, o.AreaRadius, o.AreaMinAlt, o.AreaMaxAlt),
+		TRPs:      []nsgnb.TRP{{At: at, Bearing: bearing, PosUncertainty: o.PosUncertainty, UnambiguousVr: cfg.Period()}},
+		Retry:     o.Retry,
+	}
+	log.Info("sensing: Ns to the SenF", "gnb_id", o.GNBID, "plmn", o.PLMN, "name", o.Name, "senf", fmt.Sprintf("%s:%d", o.SenF, o.Port))
+	if err := nsgnb.Run(ctx, ncfg, s, log); err != nil {
+		log.Error("sensing: Ns", "err", err)
 	}
 	<-done
 	log.Info("sensing: stopped", "cpis", s.stats.cpis, "empty", s.stats.empty, "lost_bytes", r.Lost, "restarts", r.Restarts)
 	return nil
-}
-
-// scenario is the one site, one TRP description the Ns client needs (the
-// supported area and the TRP's position).
-func scenario(at geo.Geodetic, bearing float64, cfg radar.Config) *sim.Scenario {
-	frame := geo.NewFrame(at)
-	radio := sim.Baseline1
-	radio.Fc, radio.RSPeriod, radio.MaxRange = cfg.Fc, cfg.Trs(), cfg.RMax
-	sc := &sim.Scenario{Frame: frame, Radio: radio}
-	sc.Sites = []sim.Site{{ID: "A0", At: at, Boresight: bearing}}
-	sc.TRPs = []fusion.TRP{fusion.NewTRP("A0", frame, at, radio.Period())}
-	return sc
 }
 
 // read moves the tap's records into the TX and RX streams.
@@ -244,11 +254,21 @@ func (s *sensor) read(ctx context.Context, r *sensetap.Reader, nu int) {
 	}
 }
 
+// Sense senses the newest complete CPI after the last one and returns its
+// Level C points stamped with the SFN and slot of the CPI's centre
+// (nsgnb.Sensor).
+func (s *sensor) Sense(ctx context.Context) (nsgnb.Result, error) {
+	pts, centre, err := s.points(ctx)
+	if err != nil {
+		return nsgnb.Result{}, err
+	}
+	return nsgnb.Result{Points: pts, Time: s.timeStamp(centre)}, nil
+}
+
 // points senses the newest complete CPI after the last one and returns its
-// Level C points and its centre in radio time (seconds from the gNB's
-// first sample). The radio may run slower than real time (ZMQ), so the
-// requested st is not used.
-func (s *sensor) points(_ float64, _ *rand.Rand) ([]fusion.Point, float64) {
+// Level C points and its centre in radio time (samples). The radio may run
+// slower than real time (ZMQ).
+func (s *sensor) points(ctx context.Context) ([]fusion.Point, uint64, error) {
 	g := s.g
 	hs := g.HalfSubframe()
 	need := g.SymbolStart(s.cfg.Occasions) + 2*hs
@@ -260,8 +280,8 @@ func (s *sensor) points(_ float64, _ *rand.Rand) ([]fusion.Point, float64) {
 			break
 		}
 		select {
-		case <-s.ctx.Done():
-			return nil, float64(s.last) / g.FS
+		case <-ctx.Done():
+			return nil, 0, ctx.Err()
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
@@ -269,8 +289,7 @@ func (s *sensor) points(_ float64, _ *rand.Rand) ([]fusion.Point, float64) {
 	txw, ok1 := s.tx.Get(from, need)
 	rxw, ok2 := s.rx.Get(from, need)
 	if !ok1 || !ok2 {
-		s.log.Warn("sensing: CPI not held", "from", from)
-		return nil, float64(from) / g.FS
+		return nil, 0, fmt.Errorf("sensing: CPI at %d not held", from)
 	}
 	began := time.Now()
 	for u, r := range s.portRot {
@@ -284,14 +303,18 @@ func (s *sensor) points(_ float64, _ *rand.Rand) ([]fusion.Point, float64) {
 	off := g.FindOffset(txw[0])
 	dets, err := s.cfg.SenseMono(g, txw[0], rxw, off, 0, s.trp)
 	if err != nil {
-		s.log.Error("sensing: sense", "err", err)
-		return nil, float64(from) / g.FS
+		return nil, 0, err
+	}
+	if !s.sfnChecked {
+		s.sfnChecked = true
+		s.checkSFN(txw[0], from)
 	}
 	s.stats.cpis++
 	if len(dets) == 0 {
 		s.stats.empty++
 	}
-	centre := float64(from+uint64(off+g.SymbolStart(s.cfg.Occasions/2))) / g.FS
+	centreTS := from + uint64(off+g.SymbolStart(s.cfg.Occasions/2))
+	centre := float64(centreTS) / g.FS
 	var pts []fusion.Point
 	var logged []map[string]float64
 	for i := range dets {
@@ -313,7 +336,7 @@ func (s *sensor) points(_ float64, _ *rand.Rand) ([]fusion.Point, float64) {
 	}
 	s.log.Info("sensing: CPI sensed", "centre_s", round3(centre), "detections", len(dets), "points", len(pts), "leak_dB_deg", leak,
 		"took", time.Since(began).Round(time.Millisecond))
-	return pts, centre
+	return pts, centreTS, nil
 }
 
 func round3(x float64) float64 { return math.Round(x*1000) / 1000 }

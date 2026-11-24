@@ -10,8 +10,10 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/Shiva-Marshall/tossi-senf/internal/ns"
 	"github.com/Shiva-Marshall/tossi-senf/internal/nsap"
@@ -93,9 +95,8 @@ func (r *ring) write(typ uint32, ts uint64, ch ...[]complex64) {
 		}
 	}
 	r.pos += n
-	// publish (the reader loads it atomically; the test writes before the
-	// reader can see a new position, single writer)
-	binary.LittleEndian.PutUint64(r.mem[32:], r.pos)
+	// publish with a release store, as the gNB's writer
+	atomic.StoreUint64((*uint64)(unsafe.Pointer(&r.mem[32])), r.pos)
 }
 
 type reports chan nsap.SensingReport
@@ -147,7 +148,7 @@ func TestRunInMemory(t *testing.T) {
 			Bind: "127.0.0.1", GNBID: 777, Name: "test-gnb", Retry: 200 * time.Millisecond}, rg.mem, log)
 	}()
 	time.Sleep(100 * time.Millisecond) // the gNB knows its rate only when the lower PHY starts
-	binary.LittleEndian.PutUint64(rg.mem[24:], math.Float64bits(fs))
+	atomic.StoreUint64((*uint64)(unsafe.Pointer(&rg.mem[24])), math.Float64bits(fs))
 
 	deadline := time.Now().Add(5 * time.Second)
 	for len(srv.GNBs()) == 0 && time.Now().Before(deadline) {

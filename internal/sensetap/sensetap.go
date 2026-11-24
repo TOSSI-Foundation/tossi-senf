@@ -110,6 +110,16 @@ func FromMemory(mem []byte) (*Reader, error) {
 	return r, nil
 }
 
+// SFN0 reads the gNB's SFN reference from the header: the radio time
+// (samples) at which SFN 0, slot 0 starts in the transmitted signal, and
+// whether the gNB has written it (header version 2 on).
+func (r *Reader) SFN0() (int64, bool) {
+	if atomic.LoadUint32((*uint32)(unsafe.Pointer(&r.mem[56]))) == 0 {
+		return 0, false
+	}
+	return int64(atomic.LoadUint64((*uint64)(unsafe.Pointer(&r.mem[48])))), true
+}
+
 // Srate reads the sample rate from the header now: 0 until the gNB's lower
 // PHY has started (the gNB may create the ring before it knows the rate).
 func (r *Reader) Srate() float64 {
