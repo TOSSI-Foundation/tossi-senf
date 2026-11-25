@@ -141,9 +141,25 @@ func (r *Reader) writePos() uint64 {
 // ErrNone means no complete record is waiting.
 var ErrNone = errors.New("sensetap: no record")
 
-// Next returns the next record, or ErrNone when the reader has caught up.
-// A reader more than one ring behind skips to the newest data (Lost).
-func (r *Reader) Next() (Record, error) {
+// Header is a record without its samples: what and where they are.
+type Header struct {
+	Type      uint32
+	Timestamp uint64
+	Seq       uint64
+	Samples   int
+	Channels  int
+	pos       uint64 // the record's ring position (monotonic)
+}
+
+// recordLen is the record's length in the ring.
+func (h Header) recordLen() uint64 {
+	return recordHeader + (uint64(h.Channels*h.Samples*4)+7)&^7
+}
+
+// NextHeader advances over the next record and returns its header without
+// reading its samples, or ErrNone when the reader has caught up. A reader
+// more than one ring behind skips to the newest data (Lost).
+func (r *Reader) NextHeader() (Header, error) {
 	for {
 		w := r.writePos()
 		if w < r.pos { // the gNB restarted and began a new ring
@@ -152,7 +168,7 @@ func (r *Reader) Next() (Record, error) {
 			continue
 		}
 		if w == r.pos {
-			return Record{}, ErrNone
+			return Header{}, ErrNone
 		}
 		if w-r.pos > r.size-r.size/4 {
 			r.Lost += w - r.pos
@@ -175,34 +191,54 @@ func (r *Reader) Next() (Record, error) {
 			r.pos += r.size - off
 			continue
 		}
-		ts := binary.LittleEndian.Uint64(h[8:])
-		ns := int(binary.LittleEndian.Uint32(h[16:]))
-		nch := int(binary.LittleEndian.Uint32(h[20:]))
-		seq := binary.LittleEndian.Uint64(h[24:])
-		data := uint64(nch * ns * 4)
-		n := recordHeader + (data+7)&^7
-		if off+n > r.size {
+		hd := Header{Type: typ, Timestamp: binary.LittleEndian.Uint64(h[8:]), Samples: int(binary.LittleEndian.Uint32(h[16:])),
+			Channels: int(binary.LittleEndian.Uint32(h[20:])), Seq: binary.LittleEndian.Uint64(h[24:]), pos: r.pos}
+		if off+hd.recordLen() > r.size {
 			r.Lost += w - r.pos
 			r.pos = w
 			continue
 		}
-		rec := Record{Type: typ, Timestamp: ts, Seq: seq, IQ: make([][]complex64, nch)}
-		b := r.ring[off+recordHeader : off+recordHeader+data]
+		r.pos += hd.recordLen()
+		return hd, nil
+	}
+}
+
+// lapped reports whether the writer may have overwritten the record at pos
+// (the same margin as the reader keeps).
+func (r *Reader) lapped(pos uint64) bool {
+	return r.writePos()-pos > r.size-r.size/4
+}
+
+// decode converts samples [i0, i0+n) of channel ch of the record h into
+// out (int16 scaled by 1/32767).
+func (r *Reader) decode(h Header, ch, i0, n int, out []complex64) {
+	b := r.ring[h.pos%r.size+recordHeader+uint64((ch*h.Samples+i0)*4):]
+	for i := range n {
+		p := b[i*4:]
+		out[i] = complex(float32(int16(binary.LittleEndian.Uint16(p)))/32767, float32(int16(binary.LittleEndian.Uint16(p[2:])))/32767)
+	}
+}
+
+// Next returns the next record with its samples, or ErrNone when the
+// reader has caught up. A reader more than one ring behind skips to the
+// newest data (Lost).
+func (r *Reader) Next() (Record, error) {
+	for {
+		h, err := r.NextHeader()
+		if err != nil {
+			return Record{}, err
+		}
+		rec := Record{Type: h.Type, Timestamp: h.Timestamp, Seq: h.Seq, IQ: make([][]complex64, h.Channels)}
 		for ch := range rec.IQ {
-			iq := make([]complex64, ns)
-			for i := range iq {
-				p := b[(ch*ns+i)*4:]
-				iq[i] = complex(float32(int16(binary.LittleEndian.Uint16(p)))/32767, float32(int16(binary.LittleEndian.Uint16(p[2:])))/32767)
-			}
-			rec.IQ[ch] = iq
+			rec.IQ[ch] = make([]complex64, h.Samples)
+			r.decode(h, ch, 0, h.Samples, rec.IQ[ch])
 		}
 		// the writer may have lapped the record while it was copied
-		if w2 := r.writePos(); w2-r.pos > r.size-r.size/4 {
-			r.Lost += w2 - r.pos
-			r.pos = w2
+		if r.lapped(h.pos) {
+			r.Lost += r.writePos() - r.pos
+			r.pos = r.writePos()
 			continue
 		}
-		r.pos += n
 		return rec, nil
 	}
 }

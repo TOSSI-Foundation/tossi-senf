@@ -188,3 +188,59 @@ func TestFromMemory(t *testing.T) {
 		t.Fatal("memory changed")
 	}
 }
+
+// The index reads windows by radio time from the ring itself, across
+// record boundaries, and refuses windows the writer has overwritten.
+func TestIndexWindow(t *testing.T) {
+	w := newWriter(t, filepath.Join(t.TempDir(), "tap"), 1<<20) // 1 MiB
+	r, err := FromMemory(w.mem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := NewIndex(r)
+	var ts uint64 = 5000
+	for i := 0; i < 20; i++ {
+		ns := 700 + 13*i
+		w.write(TX, ts, samples(ts, 1, ns))
+		w.write(RX, ts, samples(ts, 4, ns))
+		ts += uint64(ns)
+	}
+	if n := x.Scan(); n != 40 {
+		t.Fatalf("scanned %d records", n)
+	}
+	if first, ok := x.First(RX); !ok || first != 5000 {
+		t.Fatalf("first %d", first)
+	}
+	if x.End(RX) != ts || x.Channels(RX) != 4 || x.Channels(TX) != 1 {
+		t.Fatalf("end %d channels %d %d", x.End(RX), x.Channels(RX), x.Channels(TX))
+	}
+	from, n := ts-3000, 2500 // spans several records
+	win, ok := x.Window(RX, from, n)
+	if !ok || len(win) != 4 {
+		t.Fatalf("window not held: %v", ok)
+	}
+	for ch := range win {
+		for i, v := range win[ch] {
+			if real(v) != float32(int16((from+uint64(i))%30000))/32767 || imag(v) != float32(-ch)/32767 {
+				t.Fatalf("ch %d sample %d: %v", ch, i, v)
+			}
+		}
+	}
+	if _, ok := x.Window(RX, ts-100, 200); ok {
+		t.Fatal("window past the newest sample held")
+	}
+	// the writer laps the ring: the old window is gone, a new one is held
+	for i := 0; i < 80; i++ {
+		w.write(RX, ts, samples(ts, 4, 1000))
+		ts += 1000
+		if i%10 == 9 {
+			x.Scan()
+		}
+	}
+	if _, ok := x.Window(RX, from, n); ok {
+		t.Fatal("overwritten window held")
+	}
+	if _, ok := x.Window(RX, ts-2000, 1500); !ok {
+		t.Fatal("newest window not held")
+	}
+}

@@ -17,7 +17,6 @@ package monosense
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -128,8 +127,8 @@ type sensor struct {
 	trp     radar.TRP
 	at      geo.Geodetic
 	bearing float64
-	tx, rx  *sensetap.Stream
-	last    uint64 // start of the last CPI sensed
+	idx     *sensetap.Index // the ring's records by radio time; a CPI is read from the ring when needed
+	last    uint64          // start of the last CPI sensed
 	log     *slog.Logger
 	dets    *json.Encoder
 	stats   struct{ cpis, empty int }
@@ -178,7 +177,7 @@ func Run(ctx context.Context, o Options, mem []byte, log *slog.Logger) error {
 	at := geo.Geodetic{Lat: o.Lat, Lon: o.Lon, H: o.Height}
 	bearing := o.BearingDeg * radar.Deg
 	s := &sensor{cfg: cfg, g: g, trp: radar.TRP{Orient: geo.Orientation{Bearing: bearing}}, at: at, bearing: bearing,
-		log: log, tx: sensetap.NewStream(1, int(2*fs)), rx: sensetap.NewStream(nu, int(2*fs)), rangeOffset: o.RangeOffset}
+		log: log, idx: sensetap.NewIndex(r), rangeOffset: o.RangeOffset}
 	for u := range nu {
 		ph := 0.0
 		if u < len(o.PortPhaseDeg) {
@@ -232,31 +231,21 @@ func (s *sensor) read(ctx context.Context, r *sensetap.Reader, nu int) {
 			s.log.Error("sensing: tap reader stopped", "panic", p, "stack", string(debug.Stack()))
 		}
 	}()
-	var recs, rxWarn int
+	logged := false
 	for ctx.Err() == nil {
-		rec, err := r.Next()
-		if errors.Is(err, sensetap.ErrNone) {
+		if s.idx.Scan() == 0 {
 			time.Sleep(200 * time.Microsecond)
 			continue
 		}
-		recs++
-		switch rec.Type {
-		case sensetap.TX:
-			s.tx.Put(rec)
-		case sensetap.RX:
-			if len(rec.IQ) < nu && rxWarn == 0 {
-				s.log.Warn("sensing: fewer receive ports than the array", "ports", len(rec.IQ), "array", nu)
-				rxWarn++
+		if first, ok := s.idx.First(sensetap.RX); ok && !logged {
+			// the radio's start time when the sensing was there first
+			// (ZMQ: the emulator's stream position 0)
+			logged = true
+			ports := s.idx.Channels(sensetap.RX)
+			s.log.Info("sensing: first receive record", "ts", first, "ports", ports)
+			if ports < nu {
+				s.log.Warn("sensing: fewer receive ports than the array", "ports", ports, "array", nu)
 			}
-			if s.rx.End() == 0 {
-				// the radio's start time when the sensing was there first
-				// (ZMQ: the emulator's stream position 0)
-				s.log.Info("sensing: first receive record", "ts", rec.Timestamp, "ports", len(rec.IQ))
-			}
-			s.rx.Put(rec)
-		}
-		if recs == 1 {
-			s.log.Info("sensing: first record", "type", rec.Type, "ts", rec.Timestamp, "channels", len(rec.IQ), "samples", len(rec.IQ[0]))
 		}
 	}
 }
@@ -281,7 +270,7 @@ func (s *sensor) points(ctx context.Context) ([]fusion.Point, uint64, error) {
 	need := g.SymbolStart(s.cfg.Occasions) + 2*hs
 	var from uint64
 	for {
-		end := min(s.tx.End(), s.rx.End())
+		end := min(s.idx.End(sensetap.TX), s.idx.End(sensetap.RX))
 		if end > uint64(need) && end-uint64(need) > s.last {
 			from = end - uint64(need)
 			break
@@ -293,8 +282,8 @@ func (s *sensor) points(ctx context.Context) ([]fusion.Point, uint64, error) {
 		}
 	}
 	s.last = from + uint64(g.SymbolStart(s.cfg.Occasions))
-	txw, ok1 := s.tx.Get(from, need)
-	rxw, ok2 := s.rx.Get(from, need)
+	txw, ok1 := s.idx.Window(sensetap.TX, from, need)
+	rxw, ok2 := s.idx.Window(sensetap.RX, from, need)
 	if !ok1 || !ok2 {
 		return nil, 0, fmt.Errorf("sensing: CPI at %d not held", from)
 	}
