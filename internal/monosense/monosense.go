@@ -23,6 +23,7 @@ import (
 	"math"
 	"math/cmplx"
 	"os"
+	"runtime/debug"
 	"time"
 
 	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
@@ -223,8 +224,14 @@ func Run(ctx context.Context, o Options, mem []byte, log *slog.Logger) error {
 	return nil
 }
 
-// read moves the tap's records into the TX and RX streams.
+// read moves the tap's records into the TX and RX streams. A panic stops
+// the reading (and so the sensing), never the gNB.
 func (s *sensor) read(ctx context.Context, r *sensetap.Reader, nu int) {
+	defer func() {
+		if p := recover(); p != nil {
+			s.log.Error("sensing: tap reader stopped", "panic", p, "stack", string(debug.Stack()))
+		}
+	}()
 	var recs, rxWarn int
 	for ctx.Err() == nil {
 		rec, err := r.Next()

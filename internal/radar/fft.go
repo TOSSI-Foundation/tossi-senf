@@ -104,21 +104,27 @@ func Hann(n int) []float64 {
 	return w
 }
 
-// FFT3 is an FFT of length 3 * 2^k (the OFDM sizes of 15 kHz numerology at
-// 23.04 Msps, 1536): one radix-3 step on three power of two transforms,
-// X[k] = sum_{r<3} W_N^(r k) F_r[k mod M], M = N/3, F_r the transform of
-// x[3m + r]. Unscaled like FFT.
+// FFT3 is an FFT of the OFDM sizes: length 3 * 2^k (for example 1536 at
+// 15 kHz and 23.04 Msps) with one radix-3 step on three power of two
+// transforms, X[k] = sum_{r<3} W_N^(r k) F_r[k mod M], M = N/3, F_r the
+// transform of x[3m + r]; or length 2^k (for example 1024 at 30 kHz and
+// 30.72 Msps, a USRP's rate) with the power of two transform. Unscaled like
+// FFT.
 type FFT3 struct {
+	pow2     bool
 	n, m     int
 	sub      *FFT
 	fwd, inv []complex128 // W_N^j, j < n
 	bufs     [3][]complex128
 }
 
-// NewFFT3 returns the plan for length n = 3 * 2^k.
+// NewFFT3 returns the plan for length n = 3 * 2^k or 2^k.
 func NewFFT3(n int) *FFT3 {
+	if n > 0 && n&(n-1) == 0 {
+		return &FFT3{pow2: true, n: n, sub: newPow2(n)}
+	}
 	if n%3 != 0 || (n/3)&(n/3-1) != 0 {
-		panic("radar: FFT3 length must be 3 times a power of two")
+		panic("radar: FFT3 length must be 3 times a power of two, or a power of two")
 	}
 	f := &FFT3{n: n, m: n / 3, sub: newPow2(n / 3), fwd: make([]complex128, n), inv: make([]complex128, n)}
 	for j := range f.fwd {
@@ -143,6 +149,10 @@ func (f *FFT3) Inverse(x []complex128) { f.run(x, true) }
 func (f *FFT3) run(x []complex128, inverse bool) {
 	if len(x) != f.n {
 		panic("radar: FFT3 input length")
+	}
+	if f.pow2 {
+		f.sub.run(x, inverse)
+		return
 	}
 	tw := f.fwd
 	for r := 0; r < 3; r++ {

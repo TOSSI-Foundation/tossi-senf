@@ -40,6 +40,34 @@ func TestFFT3AgainstNumpy(t *testing.T) {
 	}
 }
 
+// A power of two length (the OFDM size at 30 kHz and 30.72 Msps, a USRP's
+// rate) against the direct DFT.
+func TestFFT3PowerOfTwo(t *testing.T) {
+	for _, n := range []int{8, 1024} {
+		f := NewFFT3(n)
+		rng := rand.New(rand.NewPCG(uint64(n), 1))
+		x := make([]complex128, n)
+		for i := range x {
+			x[i] = complex(rng.NormFloat64(), rng.NormFloat64())
+		}
+		y := append([]complex128(nil), x...)
+		f.Forward(y)
+		z := append([]complex128(nil), x...)
+		f.Inverse(z)
+		for k := range n {
+			var fw, iv complex128
+			for i, v := range x {
+				s, c := math.Sincos(2 * math.Pi * float64(i*k%n) / float64(n))
+				fw += v * complex(c, -s)
+				iv += v * complex(c, s)
+			}
+			if cmplx.Abs(y[k]-fw) > 1e-9*float64(n) || cmplx.Abs(z[k]-iv) > 1e-9*float64(n) {
+				t.Fatalf("n %d bin %d: %v %v, DFT %v %v", n, k, y[k], z[k], fw, iv)
+			}
+		}
+	}
+}
+
 // synthOFDM builds nsym symbols of random QPSK on the used subcarriers
 // (TS 38.211 5.3.1 prefixes), preceded by pre samples of noise-like
 // padding; it returns the samples and the grid.

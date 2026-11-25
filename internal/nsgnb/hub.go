@@ -5,7 +5,9 @@ package nsgnb
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -79,7 +81,7 @@ func (h *hub) run(ctx context.Context) {
 			}
 			continue
 		}
-		res, err := h.s.Sense(ctx)
+		res, err := h.sense(ctx)
 		if err != nil {
 			if ctx.Err() == nil {
 				h.log.Warn("nsgnb: sensing", "err", err)
@@ -175,4 +177,17 @@ func (h *hub) drain() {
 		}
 	}
 	h.wg.Wait()
+}
+
+// sense calls the sensor. A panic in it is an error of this call: the
+// sensing runs inside the gNB process, and a sensing failure must never
+// stop the gNB (no result for a while ends the measurements with SENSING
+// FAILURE INDICATION instead).
+func (h *hub) sense(ctx context.Context) (res Result, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("nsgnb: sensor panic: %v\n%s", p, debug.Stack())
+		}
+	}()
+	return h.s.Sense(ctx)
 }

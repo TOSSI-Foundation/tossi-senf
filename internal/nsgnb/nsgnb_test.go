@@ -466,3 +466,36 @@ func TestSensingOnDemand(t *testing.T) {
 	}
 	t.Logf("%d sensing calls for %d reports", c.n.Load(), reports)
 }
+
+// panicking is a Sensor that panics, as a bug in the sensing would.
+type panicking struct{}
+
+func (panicking) Sense(context.Context) (Result, error) { panic("sensing bug") }
+
+// A panic in the sensing does not stop the gNB: the measurement ends with
+// SENSING FAILURE INDICATION and Ns stays up.
+func TestSensorPanic(t *testing.T) {
+	p := newPeer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError + 4}))
+	go func() {
+		defer close(done)
+		_ = Run(ctx, Config{SenF: "127.0.0.1", Port: p.port, Bind: "127.0.0.1", GNBID: 1, Name: "g", FailAfter: time.Second,
+			Supported: circle(0, 0, 1000), TRPs: []TRP{{At: origin}}}, panicking{}, log)
+	}()
+	defer func() { cancel(); <-done }()
+	p.accept()
+	p.recv()
+	p.send(nsap.NsSetupResponse{SenFName: nsap.Name{Printable: "senf"}})
+	p.send(nsap.SensingRequest{MeasurementID: 3, Mode: nsap.ReportingMode{Kind: nsap.ReportPeriodic}, Area: circle(0, 300, 400), Type: nsap.MeasurePoints})
+	p.recv()
+	if f, ok := p.recv().m.(nsap.SensingFailureIndication); !ok || f.MeasurementID != 3 {
+		t.Fatal("no SENSING FAILURE INDICATION after the sensor failed")
+	}
+	// Ns is still up: a new request is answered
+	p.send(nsap.SensingRequest{MeasurementID: 4, Mode: nsap.ReportingMode{Kind: nsap.ReportPeriodic}, Area: circle(0, 300, 400), Type: nsap.MeasurePoints})
+	if _, ok := p.recv().m.(nsap.SensingResponse); !ok {
+		t.Fatal("Ns not serving after the sensor failed")
+	}
+}
