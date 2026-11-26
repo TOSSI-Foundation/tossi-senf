@@ -10,7 +10,7 @@ Five repositories take part. The SenF is a new NF. Tossi-libs, the NRF and the N
 | Repository | Branch | Base in TOSSI Core | Commits | What |
 |---|---|---|---|---|
 | `senf` (new, module `github.com/Shiva-Marshall/tossi-senf`) | `main` | none | all | the SenF; goes to `nfs/senf` |
-| `Tossi-libs` | `senf` | `main` at `3d05602` | `3626860` Add SenF NF type, nsenf-sensing service and SenfInfo; `4f1b936` Keep senfInfo in discovery profiles and in BSON | TS 29.510 V20.1.0 NF type `SENF`, service name `nsenf-sensing`, `SenfInfo` on `NFProfile` and `NFProfileDiscovery` |
+| `tossi-libs` | `senf` | `main` at `c8d45e2` | `1af8593` Add SenF NF type, nsenf-sensing service and SenfInfo; `4578c8d` Keep senfInfo in discovery profiles and in BSON; `1fe34bd` SenfInfo: the TOSSI-Foundation module path | TS 29.510 V20.1.0 NF type `SENF`, service name `nsenf-sensing`, `SenfInfo` on `NFProfile` and `NFProfileDiscovery` |
 | `nfs/nrf` | `senf` | `tossi` at `16d74f4` | `0f72580` Keep senfInfo of NF profiles; `32bd980` Test senfInfo from register to discovery; `29741a1` Keep senfInfo through NF profile updates | the NRF dropped `senfInfo`, at registration and again at every heartbeat PATCH; tests from NFRegister to the NFDiscover answer |
 | `nfs/nef` | `senf` | `tossi` at `b6d3638` | `0f9f335` Add 3gpp-sensing API relayed to the SenF; `543145e` Leave 3gpp-sensing out of the NRF profile; `a0185e5` Lab manifest for the NEF with 3gpp-sensing; `250cb78` Select the SenF by NRF discovery and service area; HTTPS to the SenF | the AF-facing SensingService API (TS 29.522 V20.1.0 clause 5.49), relayed to Nsenf_SensingService |
 | `tossi-deploy` | `senf` | `main` at `9264b18` | `3f01c0d` Install the SenF; NRF and NEF builds with sensing; `7724f8c` Label the node and load ip_vs on an existing RKE2; `f6580d4` NRF build keeping senfInfo through updates; `397a5d6` SenF Ns on the node address, as the AMF N2 | the SenF as an installer step (`deps/senf`, `--no-senf`, `senf.enabled`), the NRF and NEF images, `3gpp-sensing` in the NEF's service list |
@@ -28,8 +28,9 @@ Five repositories take part. The SenF is a new NF. Tossi-libs, the NRF and the N
    - Add `3gpp-sensing` to `serviceList` to serve the API. Notifications from the SenF arrive on the `nnef-callback` group, which is always mounted.
    - SenF selection: by NRF discovery (SENF, nsenf-sensing), taking the instance whose `senfInfo.serviceArea` covers the AF's target area; an instance without an area serves any. The answer is cached 30 s. Optional `configuration.senfUri` (the SenF `{apiRoot}`) overrides discovery.
    - Tests: `internal/sbi/processor/sensing_test.go`, `sensing_discovery_test.go` and `pkg/factory/config_sensing_test.go`.
-4. **SenF.** Add as `nfs/senf`, on branch `tossi` like the others. It depends on no TOSSI Core module.
-   - Image: `make image VERSION=<tag>`.
+4. **SenF.** Add as `nfs/senf`, on branch `tossi` like the others, and `./nfs/senf` to TOSSI-CORE's `go.work`.
+   - It uses Tossi-libs `util/logger` only (its log lines are TossiCore lines, as every NF's; that package is in `main`, so this step does not wait for step 1). Like the other NFs, `go.mod` replaces Tossi-libs with the sibling repo `../tossi-libs`; TOSSI-CORE's `go.work` replaces it with `libs/tossi-libs`.
+   - Image: `make image VERSION=<tag>` (passes `../tossi-libs` as the build context `tossilibs`, and the version and commit for the `TossiCore SENF starting` line).
 5. **tossi-deploy.** Merge `senf` into `main` after the images of steps 2 to 4 are published.
    - `release.yaml` names images built locally on the test host (`tossi/nrf:3.1.3-senf-29741a1`, `tossi/nef:1.2.5-senf-250cb78`, `tossi/senf:0.3.0-eba4751`), not pushed to any registry. Replace them with the published tags.
 

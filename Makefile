@@ -4,7 +4,9 @@
 VERSION ?= dev
 IMAGE   ?= tossi/senf:$(VERSION)
 # the version and build on the "TossiCore SENF starting" line (Tossi-libs util/logger), as every TossiCore NF
-TOSSI_LDFLAGS ?= -X github.com/TOSSI-Foundation/Tossi-libs/util/logger.version=$(VERSION)
+BUILD   ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+TOSSI_LDFLAGS ?= -X github.com/TOSSI-Foundation/Tossi-libs/util/logger.version=$(VERSION) \
+	-X github.com/TOSSI-Foundation/Tossi-libs/util/logger.build=$(BUILD)
 ORACLE  ?= $(HOME)/.local/nwdaf/venvs/senf-oracle/bin/python
 
 .PHONY: all build test lint image clean testdata
@@ -26,7 +28,8 @@ testdata:
 
 # Tossi-libs is the sibling repo ../tossi-libs (go.mod), given to the build as the context "tossilibs"
 image:
-	docker build --build-context tossilibs=../tossi-libs --build-arg VERSION=$(VERSION) -t $(IMAGE) .
+	docker build --build-context tossilibs=../tossi-libs --build-arg VERSION=$(VERSION) \
+		--build-arg TOSSI_LDFLAGS="$(TOSSI_LDFLAGS)" -t $(IMAGE) .
 
 clean:
 	rm -rf bin

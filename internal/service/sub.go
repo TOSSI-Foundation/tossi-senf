@@ -4,6 +4,7 @@
 package service
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"time"
@@ -226,7 +227,13 @@ func (s *sub) report(trs []*track.Track, last bool) {
 	if last {
 		n.TerminationInd = true
 	}
-	s.log.Info("sensing report", "report", rep.ReportIdentifier, "objects", len(results), "last", last)
+	// the first and the last report of a subscription are events (INFO); the ones between are traffic (DEBUG), as in
+	// every TossiCore NF
+	level := slog.LevelDebug
+	if s.reports == 1 || last {
+		level = slog.LevelInfo
+	}
+	s.log.Log(context.Background(), level, "Sensing report", "report", rep.ReportIdentifier, "objects", len(results), "last", last)
 	s.notifier.send(n)
 	if last {
 		s.end()

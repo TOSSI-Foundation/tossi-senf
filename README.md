@@ -19,7 +19,7 @@ How it works, step by step: `docs/senf-how-it-works.md`.
 
 ## Build, test, image
 
-Go 1.26 or later.
+Go 1.26 or later, with TOSSI Core's Tossi-libs checked out next to this repository as `../tossi-libs` (as for every TossiCore NF).
 
 ```bash
 make build        # bin/senf
@@ -45,6 +45,18 @@ bin/senf -config config/senfcfg.yaml
 | `authorization` | per AF (TS 23.137 table 5.1.2-1): sensing types, allowed and forbidden areas, period |
 | `source` | `ns` (gNBs over SCTP, port 38500) or `sim` (TR 38.765 scenario inside the SenF, for tests) |
 | `processing`, `tracking` | optional overrides of `docs/senf-math.md` clauses 4 and 5 |
+| `logging` | `level`: debug, info, warn or error |
+
+**Logs** are TossiCore lines (Tossi-libs `util/logger`), the same as AMF, NRF, NEF and LMF: time (UTC), NF, category, level, message, fields; the code location from WARN up. The categories are `MAIN`, `SBI`, `NRF`, `NS`, `NSENF` (subscriptions), `NOTIFY` and `SENSING`. The sensing library inside the gNB writes the same lines with the NF `GNB` (categories `SENSING` and `NS`).
+
+```
+2026-11-26 17:00:01.676  SENF   MAIN      INFO   TossiCore SENF starting  version=0.4.0 build=bde383d go=go1.27.1 times=UTC
+2026-11-26 17:00:01.691  SENF   NRF       INFO   Registered in the NRF  nf_instance=9b2b6a3e-... heartbeat_s=60
+2026-11-26 17:00:01.691  SENF   MAIN      INFO   TossiCore SENF ready  took=16ms sbi=https://senf:29545 source=ns ...
+2026-11-26 17:01:01.677  SENF   MAIN      INFO   TossiCore SENF status  subscriptions=1 gnbs=1 measurements=1 uptime=1m0s ...
+```
+
+`TOSSI_LOG_COLOR` (always, never) and `TOSSI_STATUS_INTERVAL` (default 1m, 0 for none) work as in the other NFs.
 
 A gNB opens an SCTP association to the Ns port and runs Ns Setup. The SenF then uses it for every subscription whose target area meets the gNB's supported area.
 
