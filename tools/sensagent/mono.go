@@ -49,6 +49,9 @@ type mono struct {
 	arr     radar.Config // NH, NV, DH, DV of the receive array
 	trp     radar.TRP
 	leakPh  []complex64 // per port
+	// sionna, when set, replaces the drones: the echo paths of a Sionna
+	// RT sensing run (sionna.go)
+	sionna *sionnaRun
 
 	mu   sync.Mutex
 	hist []complex64 // transmitted samples [base, base+len(hist))
@@ -153,6 +156,9 @@ func (m *mono) receive(from int64, n int) [][]complex64 {
 	}
 	off := int(from - lo)
 	t0 := float64(lo) / m.fs
+	if m.sionna != nil {
+		m.sionnaEchoes(x, y, from, n, a0, a1, lo, t0)
+	}
 	parts := make([][]complex64, len(m.drones))
 	var wg sync.WaitGroup
 	for i, o := range m.drones {
@@ -212,23 +218,69 @@ func (m *mono) echo(x []complex64, b0, b1 int, t0 float64, o orbit, amp0 float64
 	for b := b0; b < b1; b += monoBlock {
 		ts, te := t0+float64(b)/m.fs, t0+float64(b+monoBlock)/m.fs
 		rs, re, rm := o.pos(ts).Norm(), o.pos(te).Norm(), o.pos((ts+te)/2).Norm()
-		d := 2 * rm / c * m.fs
-		taps := fracFilter(math.Ceil(d) - d)
-		p := cmplx.Rect(amp0/(rm*rm), -2*math.Pi*math.Mod(m.fc*2*rs/c, 1))
-		rot := cmplx.Rect(1, -2*math.Pi*m.fc*2*(re-rs)/c/monoBlock)
-		i0 := b - int(math.Ceil(d)) - fracTaps/2 + 1
-		for n := b; n < b+monoBlock; n++ {
-			var acc complex128
-			for t, w := range taps {
-				if i := i0 + (n - b) + t; i >= 0 && i < len(x) {
-					acc += complex128(x[i]) * complex(w, 0)
-				}
-			}
-			out[n-b0] = complex64(acc * p)
-			p *= rot
-		}
+		m.echoBlock(x, b, out[b-b0:b-b0+monoBlock], 2*rs/c, 2*rm/c, 2*re/c, complex(amp0/(rm*rm), 0))
 	}
 	return out
+}
+
+// echoBlock writes one echo for the block of monoBlock samples starting at
+// x[b]: x delayed by tauM (held over the block, the fractional delay
+// filter), times amp and the carrier phase -2 pi fc tau, which follows tau
+// linearly from tauS at the block's start to tauE at its end by a fixed
+// rotation per sample.
+func (m *mono) echoBlock(x []complex64, b int, out []complex64, tauS, tauM, tauE float64, amp complex128) {
+	d := tauM * m.fs
+	taps := fracFilter(math.Ceil(d) - d)
+	p := amp * cmplx.Rect(1, -2*math.Pi*math.Mod(m.fc*tauS, 1))
+	rot := cmplx.Rect(1, -2*math.Pi*m.fc*(tauE-tauS)/monoBlock)
+	i0 := b - int(math.Ceil(d)) - fracTaps/2 + 1
+	for n := range monoBlock {
+		var acc complex128
+		for t, w := range taps {
+			if i := i0 + n + t; i >= 0 && i < len(x) {
+				acc += complex128(x[i]) * complex(w, 0)
+			}
+		}
+		out[n] = complex64(acc * p)
+		p *= rot
+	}
+}
+
+// sionnaEchoes adds the Sionna run's echo paths to the ports' samples
+// y[u][0:n) (radio time from), x holding the transmitted samples from lo
+// (radio time t0): per block of radio time [a0, a1), every path's echo
+// times each receive element's response to its arrival direction. Blocks
+// are independent and run in parallel.
+func (m *mono) sionnaEchoes(x []complex64, y [][]complex64, from int64, n int, a0, a1, lo int64, t0 float64) {
+	nb := int((a1 - a0) / monoBlock)
+	workers := min(nb, 8)
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			tmp := make([]complex64, monoBlock)
+			for bi := w; bi < nb; bi += workers {
+				b := a0 + int64(bi)*monoBlock
+				ts, te := t0+float64(b-lo)/m.fs, t0+float64(b-lo+monoBlock)/m.fs
+				k0, k1 := max(b, from), min(b+monoBlock, from+int64(n))
+				for _, p := range m.sionna.paths(ts, te) {
+					m.echoBlock(x, int(b-lo), tmp, p.tauS, p.tauM, p.tauE, p.amp)
+					st := []complex128{1}
+					if len(y) > 1 {
+						st = m.arr.Steering(m.trp, p.dir)
+					}
+					for u := range y {
+						a := complex64(st[u])
+						for k := k0; k < k1; k++ {
+							y[u][k-from] += tmp[k-b] * a
+						}
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // fracTaps and fracFilter: the Blackman windowed sinc fractional delay
@@ -260,13 +312,22 @@ func (m *mono) writeTruth(from int64, n int) {
 	for ; m.nextTruth < end; m.nextTruth += 0.1 {
 		t := m.nextTruth
 		var rs, vs, az, zen []float64
-		for _, o := range m.drones {
-			p, v := o.pos(t), o.vel(t)
+		add := func(p geo.Vec3, vr float64) {
 			a, z, r := geo.Angles(p)
 			rs = append(rs, math.Round(r*1000)/1000)
-			vs = append(vs, math.Round(p.Dot(v)/r*1000)/1000)
+			vs = append(vs, math.Round(vr*1000)/1000)
 			az = append(az, math.Round(a/radar.Deg*1000)/1000)
 			zen = append(zen, math.Round(z/radar.Deg*1000)/1000)
+		}
+		for _, o := range m.drones {
+			p, v := o.pos(t), o.vel(t)
+			add(p, p.Dot(v)/p.Norm())
+		}
+		if m.sionna != nil {
+			ps, vrs := m.sionna.truthAt(t)
+			for i := range ps {
+				add(ps[i], vrs[i])
+			}
 		}
 		_ = m.truth.Encode(map[string]any{"t": math.Round(t*1e6) / 1e6, "range": rs, "vr": vs, "az": az, "zen": zen})
 	}

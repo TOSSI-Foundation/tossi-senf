@@ -66,6 +66,8 @@ func main() {
 	rangeOffset := flag.Float64("rangeoffset", 0, "with -tap: metres subtracted from every range (the radio's fixed TX to RX delay; calibrate with a reflector at a known distance)")
 	portPhase := flag.String("portphase", "", "with -tap: receive port phase corrections in degrees, comma separated (calibration)")
 	detsPath := flag.String("dets", "", "with -tap: file for the detections of every CPI (JSON lines, radio time)")
+	sionnaPaths := flag.String("sionna", "", "with -mono: apply the echo paths of a Sionna RT sensing run (tools/sionna/export_paths.py) instead of -targets drones; the leakage is the run's computed coupling plus -sionna-isolation")
+	sionnaIso := flag.Float64("sionna-isolation", 0, "with -sionna: extra TX to RX isolation on top of the run's coupling, dB")
 	ulCapture := flag.String("ulcapture", "", "with -mono: write -samples receive samples from -capture-from on to this file (complex float32)")
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -107,6 +109,23 @@ func main() {
 			s.mono = newMono(c, *fs, *fc, *iso, *txDBm, *nf, *gain, *seed)
 			s.mono.setArray(*nh, *nv, *bearing*radar.Deg)
 			s.mono.agcDBFS = *agc
+			if *sionnaPaths != "" {
+				run, serr := loadSionna(*sionnaPaths)
+				if serr != nil {
+					log.Error("sionna", "err", serr)
+					os.Exit(1)
+				}
+				if math.Abs(run.CarrierHz-*fc) > 1 {
+					log.Warn("sionna: the run's carrier differs from -fc; using the run's", "run_hz", run.CarrierHz, "fc", *fc)
+				}
+				s.mono.fc = run.CarrierHz
+				s.mono.sionna, s.mono.drones, s.mono.amp0 = run, nil, nil
+				s.mono.leak = math.Pow(10, (run.CouplingDB-*sionnaIso)/20)
+				g := run.rxGeodetic()
+				log.Info("sionna: echo paths of a Sionna RT run", "file", *sionnaPaths, "steps", len(run.Steps), "duration_s", run.Duration,
+					"coupling_db", run.CouplingDB, "extra_isolation_db", *sionnaIso, "statics", len(run.Statics),
+					"rx_lat", g.Lat, "rx_lon", g.Lon, "rx_height_m", g.H)
+			}
 			if *truth != "" {
 				tf, terr := os.Create(*truth)
 				if terr != nil {
