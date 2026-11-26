@@ -66,7 +66,7 @@ type Network struct {
 
 // NewNetwork returns a network of gNBs for sc.
 func NewNetwork(sc *sim.Scenario, start time.Time, seed uint64, log *slog.Logger) *Network {
-	return &Network{Scenario: sc, Start: start, Log: log, CoverageRadius: 1000, rng: rand.New(rand.NewPCG(seed, 11)), seed: seed}
+	return &Network{Scenario: sc, Start: start, Log: log.With("part", "fakegnb"), CoverageRadius: 1000, rng: rand.New(rand.NewPCG(seed, 11)), seed: seed}
 }
 
 // Sites groups the scenario's TRPs by gNB: TRPs that share a position are
@@ -112,7 +112,7 @@ func (n *Network) Run(ctx context.Context, addr string, port int) error {
 		go func() {
 			defer wg.Done()
 			err := g.serve(ctx)
-			g.log.Info("fakegnb: association ended", "err", err)
+			g.log.Info("Ns association ended", "err", err)
 			if err != nil && ctx.Err() == nil {
 				errc <- err
 			}
@@ -149,7 +149,7 @@ func (g *gnb) send(m nsap.Message, stream uint16) error {
 
 func (g *gnb) sendOrLog(m nsap.Message, stream uint16) {
 	if err := g.send(m, stream); err != nil {
-		g.log.Warn("fakegnb: send failed", "err", err)
+		g.log.Warn("send failed", "err", err)
 	}
 }
 
@@ -199,12 +199,12 @@ func (g *gnb) serve(ctx context.Context) error {
 		}
 		m, _, err := nsap.Parse(buf[:n])
 		if err != nil {
-			g.log.Warn("fakegnb: PDU not understood", "err", err)
+			g.log.Warn("PDU not understood", "err", err)
 			continue
 		}
 		switch x := m.(type) {
 		case nsap.NsSetupResponse:
-			g.log.Info("fakegnb: Ns set up", "senf", x.SenFName.String())
+			g.log.Info("Ns set up", "senf", x.SenFName.String())
 		case nsap.NsSetupFailure:
 			return fmt.Errorf("fakegnb: Ns setup refused: %s", x.Cause)
 		case nsap.SensingRequest:
@@ -252,7 +252,7 @@ func (g *gnb) start(ctx context.Context, x nsap.SensingRequest) {
 		g.net.mu.Lock()
 		g.net.running = append(g.net.running, active{g: g, id: x.MeasurementID, interval: every})
 		g.net.mu.Unlock()
-		g.log.Info("fakegnb: sensing started (waveform)", "measurement", x.MeasurementID, "interval", every)
+		g.log.Info("sensing started (waveform)", "measurement", x.MeasurementID, "interval", every)
 		return
 	}
 	go func() {
@@ -273,7 +273,7 @@ func (g *gnb) start(ctx context.Context, x nsap.SensingRequest) {
 			}
 		}
 	}()
-	g.log.Info("fakegnb: sensing started", "measurement", x.MeasurementID, "interval", every)
+	g.log.Info("sensing started", "measurement", x.MeasurementID, "interval", every)
 }
 
 func (g *gnb) stop(id int) {
@@ -281,7 +281,7 @@ func (g *gnb) stop(id int) {
 	for i, m := range g.net.running {
 		if m.g == g && m.id == id {
 			g.net.running = append(g.net.running[:i], g.net.running[i+1:]...)
-			g.log.Info("fakegnb: sensing aborted (waveform)", "measurement", id)
+			g.log.Info("sensing aborted (waveform)", "measurement", id)
 			break
 		}
 	}
@@ -291,7 +291,7 @@ func (g *gnb) stop(id int) {
 	if c, ok := g.meas[id]; ok {
 		close(c)
 		delete(g.meas, id)
-		g.log.Info("fakegnb: sensing aborted", "measurement", id)
+		g.log.Info("sensing aborted", "measurement", id)
 	}
 }
 

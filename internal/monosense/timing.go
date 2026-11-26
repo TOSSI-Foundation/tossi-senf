@@ -73,7 +73,7 @@ func (s *sensor) timeStamp(ts uint64) nsap.TimeStamp {
 	sfn0, known := s.tapr.SFN0()
 	if !known && !s.warnedSFN {
 		s.warnedSFN = true
-		s.log.Warn("sensing: the gNB gives no SFN reference; SFN 0 taken at radio time 0")
+		s.log.Warn("the gNB gives no SFN reference; SFN 0 taken at radio time 0")
 	}
 	sfn, slot := sfnSlot(ts, sfn0, s.g.FS, s.cfg.Mu)
 	ntp := nssource.TimeToNTP(s.start.Add(secondsDuration(float64(ts) / s.g.FS)))
@@ -123,7 +123,7 @@ func (s *sensor) checkSFN(tx []complex64, from uint64) {
 		}
 	}
 	sort.Ints(silent)
-	s.log.Info("sensing: SFN reference", "known", known, "sfn0_radio_ts", sfn0, "slots_without_downlink", silent)
+	s.log.Info("SFN reference", "known", known, "sfn0_radio_ts", sfn0, "slots_without_downlink", silent)
 }
 
 func secondsDuration(x float64) time.Duration { return time.Duration(x * float64(time.Second)) }

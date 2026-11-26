@@ -59,3 +59,6 @@ source:
 # Optional overrides of docs/senf-math.md clauses 4 and 5.
 # processing: {Gate: 20, Votes: 2}
 # tracking: {q: 4, qVertical: 1, confirmM: 3, confirmN: 4, initExclusion: 20}
+
+logging:
+  level: info               # debug, info, warn or error

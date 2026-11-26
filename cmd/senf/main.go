@@ -21,6 +21,7 @@ import (
 
 	"github.com/Shiva-Marshall/tossi-senf/internal/config"
 	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
+	"github.com/Shiva-Marshall/tossi-senf/internal/logger"
 	"github.com/Shiva-Marshall/tossi-senf/internal/nrf"
 	"github.com/Shiva-Marshall/tossi-senf/internal/ns"
 	"github.com/Shiva-Marshall/tossi-senf/internal/nssource"
@@ -28,27 +29,30 @@ import (
 	"github.com/Shiva-Marshall/tossi-senf/internal/service"
 	"github.com/Shiva-Marshall/tossi-senf/internal/sim"
 	"github.com/Shiva-Marshall/tossi-senf/internal/simsource"
+	tossilog "github.com/TOSSI-Foundation/Tossi-libs/util/logger"
 )
-
-// version is set at build time.
-var version = "dev"
 
 func main() {
 	path := flag.String("config", "config/senfcfg.yaml", "configuration file")
 	flag.Parse()
-	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	if err := run(*path, log); err != nil {
-		log.Error("senf stopped", "err", err)
+	if err := run(*path); err != nil {
+		logger.New("SENF", slog.LevelInfo).Error("SenF stopped", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(path string, log *slog.Logger) error {
+func run(path string) error {
 	cfg, err := config.Load(path)
 	if err != nil {
 		return err
 	}
-	log.Info("TOSSI Core SenF", "version", version, "nfInstanceId", cfg.NfInstanceID)
+	// TossiCore lines (Tossi-libs util/logger), as every TossiCore NF: "TossiCore SENF starting", "... ready" once
+	// in service, "... status" every TOSSI_STATUS_INTERVAL
+	log := logger.New("SENF", logger.ParseLevel(cfg.Logging.Level))
+	sugar := logger.Sugar(log)
+	tossilog.LogStart(sugar, "SENF")
+	log.Info("Configuration loaded", "nf_instance", cfg.NfInstanceID, "source", cfg.Source.Type, "nrf_register", cfg.Nrf.Register,
+		"log_level", cfg.Logging.Level)
 	tlsCfg, err := sbi.ClientTLS(cfg.Sbi.CABundle)
 	if err != nil {
 		return err
@@ -57,7 +61,7 @@ func run(path string, log *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	src, err := source(ctx, cfg, log)
+	src, srcNumbers, err := source(ctx, cfg, log)
 	if err != nil {
 		return err
 	}
@@ -70,11 +74,15 @@ func run(path string, log *slog.Logger) error {
 	scfg.MeasurementInterval = cfg.MeasurementInterval()
 	scfg.OneTimeRounds = cfg.Sensing.OneTimeRounds
 	svc := service.New(scfg, src, client, log)
+	tossilog.StartStatus(sugar, "SENF", func() []any { return append(svc.StatusNumbers(), srcNumbers()...) })
+	ready := func(keysAndValues ...any) {
+		tossilog.LogReady(sugar, "SENF", append([]any{"sbi", cfg.APIRoot(), "source", cfg.Source.Type}, keysAndValues...)...)
+	}
 
 	srv := sbi.NewServer(net.JoinHostPort(cfg.Sbi.BindAddress, strconv.Itoa(cfg.Sbi.Port)), svc.Handler(), log)
 	errc := make(chan error, 1)
+	log.With("part", "sbi").Info("SBI server starting", "addr", srv.Addr, "scheme", cfg.Sbi.Scheme, "api_root", cfg.APIRoot())
 	go func() {
-		log.Info("SBI listening", "addr", srv.Addr, "scheme", cfg.Sbi.Scheme, "apiRoot", cfg.APIRoot())
 		if cfg.Sbi.Scheme == "https" {
 			errc <- srv.ListenAndServeTLS(cfg.Sbi.TLSCert, cfg.Sbi.TLSKey)
 		} else {
@@ -85,11 +93,14 @@ func run(path string, log *slog.Logger) error {
 	if cfg.Nrf.Register {
 		go func() {
 			defer close(nrfDone)
-			nrf.New(cfg, client, log).Run(ctx)
+			c := nrf.New(cfg, client, log)
+			c.Registered = func(hb time.Duration) { ready("nf_instance", cfg.NfInstanceID, "heartbeat_s", int(hb.Seconds())) }
+			c.Run(ctx)
 		}()
 	} else {
 		close(nrfDone)
 		log.Info("NRF registration off; consumers use local configuration (TS 23.137 5.2.1)")
+		ready("nrf_register", false)
 	}
 	select {
 	case err := <-errc:
@@ -98,18 +109,19 @@ func run(path string, log *slog.Logger) error {
 		}
 	case <-ctx.Done():
 	}
-	log.Info("stopping")
+	log.Info("SenF stopping")
 	svc.Close()
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(sctx); err != nil {
-		log.Warn("SBI shutdown", "err", err)
+		log.Warn("SBI connections still open at shutdown, closed", "err", err)
 	}
 	<-nrfDone
 	return nil
 }
 
-func source(ctx context.Context, cfg *config.Config, log *slog.Logger) (service.Source, error) {
+// source returns the sensing entities of the configuration and the numbers they add to the status line.
+func source(ctx context.Context, cfg *config.Config, log *slog.Logger) (service.Source, func() []any, error) {
 	switch cfg.Source.Type {
 	case "ns":
 		c := cfg.Source.Ns
@@ -119,15 +131,16 @@ func source(ctx context.Context, cfg *config.Config, log *slog.Logger) (service.
 		}
 		srv, err := ns.Listen(ns.Config{BindAddress: c.BindAddress, Port: c.Port, PPID: c.PPID, SenFName: name}, log)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		log.Info("Ns interface listening (SCTP)", "addr", srv.Addr().String(), "ppid", c.PPID)
+		nslog := log.With("part", "ns")
+		nslog.Info("Ns interface listening (SCTP)", "addr", srv.Addr().String(), "ppid", c.PPID)
 		go func() {
 			if err := srv.Serve(ctx); err != nil {
-				log.Error("Ns interface stopped", "err", err)
+				nslog.Error("Ns interface stopped", "err", err)
 			}
 		}()
-		return nssource.New(srv, log), nil
+		return nssource.New(srv, log), srv.StatusNumbers, nil
 	case "sim":
 		s := cfg.Source.Sim
 		radio := sim.NISTCalibrated
@@ -144,8 +157,8 @@ func source(ctx context.Context, cfg *config.Config, log *slog.Logger) (service.
 		}
 		sc := sim.UMaAV(geo.Geodetic{Lat: s.Lat, Lon: s.Lon}, isd, radio)
 		sc.DropTargets(rand.New(rand.NewPCG(s.Seed, 1)), n, isd/1.7320508)
-		log.Info("simulated sensing entities", "trps", len(sc.TRPs), "targets", len(sc.Targets))
-		return simsource.New(sc, time.Now(), 1, s.Seed, time.Now), nil
+		log.With("part", "sensing").Info("Simulated sensing entities", "trps", len(sc.TRPs), "targets", len(sc.Targets))
+		return simsource.New(sc, time.Now(), 1, s.Seed, time.Now), func() []any { return nil }, nil
 	}
-	return nil, fmt.Errorf("unknown source %q", cfg.Source.Type)
+	return nil, nil, fmt.Errorf("unknown source %q", cfg.Source.Type)
 }

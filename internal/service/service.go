@@ -63,10 +63,17 @@ type Service struct {
 	subs map[string]*sub
 }
 
+// StatusNumbers returns the service's numbers for the TossiCore status line: the sensing subscriptions it holds.
+func (s *Service) StatusNumbers() []any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return []any{"subscriptions", len(s.subs)}
+}
+
 // New returns a service using src for the sensing entities and client for
 // notifications.
 func New(cfg Config, src Source, client *http.Client, log *slog.Logger) *Service {
-	return &Service{cfg: cfg, src: src, client: client, log: log, now: time.Now, subs: map[string]*sub{}}
+	return &Service{cfg: cfg, src: src, client: client, log: log.With("part", "nsenf"), now: time.Now, subs: map[string]*sub{}}
 }
 
 // SetClock replaces the clock (tests and simulations); call before use.
@@ -200,7 +207,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 	var frame geo.Frame
 	areas, p := s.prepare(&m, &frame)
 	if p != nil {
-		s.log.Info("subscription rejected", "afId", m.AfID, "status", p.Status)
+		s.log.Info("subscription rejected", "af_id", m.AfID, "status", p.Status)
 		sbi.WriteProblem(w, p)
 		return
 	}
@@ -215,7 +222,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 	s.subs[id] = x
 	s.mu.Unlock()
 	go x.run()
-	s.log.Info("subscription created", "subscription", id, "afId", m.AfID, "mode", m.SensRepParams.RepMode)
+	s.log.Info("subscription created", "subscription", id, "af_id", m.AfID, "mode", m.SensRepParams.RepMode)
 	w.Header().Set("Location", s.cfg.APIRoot+APIPrefix+"/subscriptions/"+id)
 	sbi.WriteJSON(w, http.StatusCreated, m)
 }

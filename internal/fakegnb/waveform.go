@@ -104,10 +104,10 @@ func (n *Network) drive(ctx context.Context) {
 		at := n.Start.Add(time.Duration(st * float64(time.Second)))
 		for _, m := range meas {
 			if err := m.g.send(nsap.SensingReport{MeasurementID: m.id, Results: m.g.resultsFrom(pts, at)}, 1); err != nil {
-				m.g.log.Warn("fakegnb: report not sent", "err", err)
+				m.g.log.Warn("report not sent", "err", err)
 			}
 		}
-		n.Log.Info("fakegnb: waveform round", "scenario_s", math.Round(st*1000)/1000, "points", len(pts),
+		n.Log.Info("waveform round", "scenario_s", math.Round(st*1000)/1000, "points", len(pts),
 			"took", time.Since(began).Round(time.Millisecond), "behind", time.Since(at).Round(time.Millisecond))
 		st += interval.Seconds()
 	}

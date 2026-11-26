@@ -3,12 +3,16 @@
 
 FROM golang:1.27.1-bookworm@sha256:648f440f42a0958804efb24df176f806f9d353b41f1c0627f666428e40310f6b AS builder
 
+# TossiCore's Tossi-libs (build context "tossilibs", as for every TossiCore NF): go.mod replaces it with
+# ../tossi-libs, so it sits at /src/tossi-libs next to /src/senf
 ARG VERSION=dev
 WORKDIR /src/senf
+COPY --from=tossilibs . /src/tossi-libs
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN make build VERSION=${VERSION}
+ARG TOSSI_LDFLAGS
+RUN make build VERSION=${VERSION} ${TOSSI_LDFLAGS:+TOSSI_LDFLAGS="$TOSSI_LDFLAGS"}
 
 FROM alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS senf
 

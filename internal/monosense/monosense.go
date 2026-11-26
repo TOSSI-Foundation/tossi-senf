@@ -153,6 +153,7 @@ type sensor struct {
 // process's memory; otherwise Options.Tap is opened. It keeps reconnecting
 // to the SenF when the association fails or ends.
 func Run(ctx context.Context, o Options, mem []byte, log *slog.Logger) error {
+	log = log.With("part", "sensing")
 	o.defaults()
 	var r *sensetap.Reader
 	var err error
@@ -201,7 +202,7 @@ func Run(ctx context.Context, o Options, mem []byte, log *slog.Logger) error {
 		defer f.Close()
 		s.dets = json.NewEncoder(f)
 	}
-	log.Info("sensing: tap open", "in_process", mem != nil, "srate", fs, "mu", o.Mu, "nsc", cfg.NSC, "array", []int{o.NH, o.NV},
+	log.Info("Sensing tap open", "in_process", mem != nil, "srate", fs, "mu", o.Mu, "nsc", cfg.NSC, "array", []int{o.NH, o.NV},
 		"cpi_ms", math.Round(float64(g.SymbolStart(cfg.Occasions))/fs*1e4)/10)
 
 	done := make(chan struct{})
@@ -222,12 +223,12 @@ func Run(ctx context.Context, o Options, mem []byte, log *slog.Logger) error {
 		TRPs:      []nsgnb.TRP{{At: at, Bearing: bearing, PosUncertainty: o.PosUncertainty, UnambiguousVr: cfg.Period()}},
 		Retry:     o.Retry,
 	}
-	log.Info("sensing: Ns to the SenF", "gnb_id", o.GNBID, "plmn", o.PLMN, "name", o.Name, "senf", fmt.Sprintf("%s:%d", o.SenF, o.Port))
+	log.Info("Ns to the SenF", "gnb_id", o.GNBID, "plmn", o.PLMN, "name", o.Name, "senf", fmt.Sprintf("%s:%d", o.SenF, o.Port))
 	if err := nsgnb.Run(ctx, ncfg, s, log); err != nil {
-		log.Error("sensing: Ns", "err", err)
+		log.Error("Ns association to the SenF ended", "err", err)
 	}
 	<-done
-	log.Info("sensing: stopped", "cpis", s.stats.cpis, "empty", s.stats.empty, "lost_bytes", r.Lost, "restarts", r.Restarts)
+	log.Info("Sensing stopped", "cpis", s.stats.cpis, "empty", s.stats.empty, "lost_bytes", r.Lost, "restarts", r.Restarts)
 	return nil
 }
 
@@ -236,7 +237,7 @@ func Run(ctx context.Context, o Options, mem []byte, log *slog.Logger) error {
 func (s *sensor) read(ctx context.Context, r *sensetap.Reader, nu int) {
 	defer func() {
 		if p := recover(); p != nil {
-			s.log.Error("sensing: tap reader stopped", "panic", p, "stack", string(debug.Stack()))
+			s.log.Error("tap reader stopped", "panic", p, "stack", string(debug.Stack()))
 		}
 	}()
 	logged := false
@@ -250,9 +251,9 @@ func (s *sensor) read(ctx context.Context, r *sensetap.Reader, nu int) {
 			// (ZMQ: the emulator's stream position 0)
 			logged = true
 			ports := s.idx.Channels(sensetap.RX)
-			s.log.Info("sensing: first receive record", "ts", first, "ports", ports)
+			s.log.Info("first receive record", "ts", first, "ports", ports)
 			if ports < nu {
-				s.log.Warn("sensing: fewer receive ports than the array", "ports", ports, "array", nu)
+				s.log.Warn("fewer receive ports than the array", "ports", ports, "array", nu)
 			}
 		}
 	}
@@ -349,7 +350,7 @@ func (s *sensor) points(ctx context.Context) ([]fusion.Point, uint64, error) {
 	if s.dets != nil {
 		_ = s.dets.Encode(map[string]any{"t": round3(centre), "dets": logged})
 	}
-	s.log.Info("sensing: CPI sensed", "centre_s", round3(centre), "detections", len(dets), "points", len(pts), "leak_dB_deg", leak,
+	s.log.Info("CPI sensed", "centre_s", round3(centre), "detections", len(dets), "points", len(pts), "leak_dB_deg", leak,
 		"took", time.Since(began).Round(time.Millisecond))
 	return pts, centreTS, nil
 }
@@ -391,14 +392,14 @@ func LeakPhases(tx []complex64, rx [][]complex64) [][2]float64 {
 // complex64) and the index of the windows so far.
 func (s *sensor) dump(from uint64, tx, rx [][]complex64) {
 	if err := os.MkdirAll(s.dumpDir, 0o755); err != nil {
-		s.log.Warn("sensing: dump", "err", err)
+		s.log.Warn("CPI dump not written", "err", err)
 		s.dumpDir = ""
 		return
 	}
 	name := fmt.Sprintf("cpi-%d.c64", from)
 	f, err := os.Create(filepath.Join(s.dumpDir, name))
 	if err != nil {
-		s.log.Warn("sensing: dump", "err", err)
+		s.log.Warn("CPI dump not written", "err", err)
 		return
 	}
 	defer f.Close()

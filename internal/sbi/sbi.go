@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	stdlog "log"
 	"log/slog"
 	"mime"
 	"net"
@@ -56,8 +57,23 @@ func NewServer(addr string, h http.Handler, log *slog.Logger) *http.Server {
 	return &http.Server{
 		Addr: addr, Handler: h, Protocols: p,
 		ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
-		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		ErrorLog: stdlog.New(serverErrors{log.With("part", "sbi")}, "", 0),
 	}
+}
+
+// serverErrors writes the HTTP server's own error lines at WARN, except a TLS handshake that ends before it starts
+// (EOF): that is a TCP health probe opening and closing the TLS port (Kubernetes' readiness and liveness probes),
+// and it is DEBUG, as in the other TossiCore NFs.
+type serverErrors struct{ log *slog.Logger }
+
+func (w serverErrors) Write(p []byte) (int, error) {
+	msg := strings.TrimSpace(string(p))
+	if strings.Contains(msg, "TLS handshake error") && strings.HasSuffix(msg, ": EOF") {
+		w.log.Debug(msg)
+	} else {
+		w.log.Warn(msg)
+	}
+	return len(p), nil
 }
 
 // ClientTLS returns a TLS 1.2+ client configuration; caFile, when set,

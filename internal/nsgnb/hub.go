@@ -84,7 +84,7 @@ func (h *hub) run(ctx context.Context) {
 		res, err := h.sense(ctx)
 		if err != nil {
 			if ctx.Err() == nil {
-				h.log.Warn("nsgnb: sensing", "err", err)
+				h.log.Warn("Sensing failed", "err", err)
 				select {
 				case <-ctx.Done():
 				case <-time.After(100 * time.Millisecond):

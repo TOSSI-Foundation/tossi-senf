@@ -27,22 +27,25 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"os"
 	"runtime"
 	"sync"
 	"time"
 	"unsafe"
 
+	"github.com/Shiva-Marshall/tossi-senf/internal/logger"
 	"github.com/Shiva-Marshall/tossi-senf/internal/monosense"
 	"github.com/Shiva-Marshall/tossi-senf/internal/sensetap"
+	tossilog "github.com/TOSSI-Foundation/Tossi-libs/util/logger"
 )
 
 // config is monosense.Options plus what belongs to the library.
 type config struct {
 	monosense.Options
-	// LogFile receives the sensing log (default: standard output).
+	// LogFile receives the sensing log (default: standard output), as TossiCore lines with the NF column GNB.
 	LogFile string `json:"log_file"`
+	// LogLevel is debug, info (default), warn or error.
+	LogLevel string `json:"log_level"`
 	// Threads bounds the Go threads running sensing code at once
 	// (GOMAXPROCS; default 4), so the sensing leaves the gNB's cores alone.
 	Threads int `json:"threads"`
@@ -77,6 +80,7 @@ func senf_sensing_start(ring unsafe.Pointer, size C.uint64_t, cfgJSON *C.char) C
 		return -1
 	}
 	var w io.Writer = os.Stdout
+	colour := tossilog.ColourWanted()
 	logOut = nil
 	if c.LogFile != "" {
 		f, err := os.OpenFile(c.LogFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
@@ -84,21 +88,23 @@ func senf_sensing_start(ring unsafe.Pointer, size C.uint64_t, cfgJSON *C.char) C
 			os.Stderr.WriteString("senf sensing: log file: " + err.Error() + "\n")
 			return -1
 		}
-		w, logOut = f, f
+		w, logOut, colour = f, f, false
 	}
 	if c.Threads <= 0 {
 		c.Threads = 4
 	}
 	runtime.GOMAXPROCS(c.Threads)
-	log := slog.New(slog.NewTextHandler(w, nil))
-	log.Info("sensing: started inside the gNB", "gnb_id", c.GNBID, "name", c.Name, "senf", c.SenF, "threads", c.Threads)
+	log := logger.NewTo("GNB", logger.ParseLevel(c.LogLevel), w, colour)
+	version, build := tossilog.BuildInfo()
+	log.Info("Sensing started inside the gNB", "version", version, "build", build, "gnb_id", c.GNBID, "name", c.Name,
+		"senf", c.SenF, "threads", c.Threads)
 
 	ctx, stop := context.WithCancel(context.Background())
 	cancel, done = stop, make(chan struct{})
 	go func(done chan struct{}) {
 		defer close(done)
 		if err := monosense.Run(ctx, c.Options, mem, log); err != nil {
-			log.Error("sensing: ended", "err", err)
+			log.Error("Sensing ended", "err", err)
 		}
 	}(done)
 	return 0

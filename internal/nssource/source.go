@@ -35,7 +35,7 @@ type Source struct {
 
 // New returns a source on an Ns server.
 func New(srv *ns.Server, log *slog.Logger) *Source {
-	return &Source{srv: srv, log: log, defaults: DefaultSigmas, FOV: 60 * deg, runs: map[string]*run{}}
+	return &Source{srv: srv, log: log.With("part", "sensing"), defaults: DefaultSigmas, FOV: 60 * deg, runs: map[string]*run{}}
 }
 
 // gnbView is a gNB seen from a subscription frame.

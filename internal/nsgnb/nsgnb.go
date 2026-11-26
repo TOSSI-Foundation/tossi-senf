@@ -111,7 +111,8 @@ func Run(ctx context.Context, cfg Config, s Sensor, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("nsgnb: supported area: %w", err)
 	}
-	h := newHub(s, log)
+	h := newHub(s, log.With("part", "sensing"))
+	log = log.With("part", "ns")
 	for ctx.Err() == nil {
 		g := &gnb{cfg: cfg, log: log, frame: frame, supported: sup, hub: h, meas: map[int]*measurement{}}
 		wait, err := g.run(ctx)
@@ -119,7 +120,7 @@ func Run(ctx context.Context, cfg Config, s Sensor, log *slog.Logger) error {
 			break
 		}
 		wait = max(wait, cfg.Retry)
-		log.Warn("nsgnb: Ns association ended, connecting again", "err", err, "in", wait)
+		log.Warn("Ns association ended, connecting again", "err", err, "in", wait)
 		select {
 		case <-ctx.Done():
 		case <-time.After(wait):
@@ -157,7 +158,7 @@ func (g *gnb) run(ctx context.Context) (time.Duration, error) {
 	g.conn = conn
 	if g.cfg.DSCP > 0 {
 		if err := setDSCP(conn, g.cfg.DSCP); err != nil {
-			g.log.Warn("nsgnb: DSCP not set", "err", err)
+			g.log.Warn("DSCP not set", "err", err)
 		}
 	}
 	inner, stop := context.WithCancel(ctx)
@@ -181,7 +182,7 @@ func (g *gnb) run(ctx context.Context) (time.Duration, error) {
 				return
 			case <-t.C:
 				if g.hub.stale() > g.cfg.FailAfter {
-					g.log.Warn("nsgnb: no sensing result", "for", g.hub.stale().Round(time.Second))
+					g.log.Warn("no sensing result", "for", g.hub.stale().Round(time.Second))
 					g.endAll(nsap.Cause{Group: nsap.CauseRadioNetwork, Value: nsap.RadioMeasurementStoppedByGNB})
 				}
 			}
@@ -223,7 +224,7 @@ func (g *gnb) send(m nsap.Message, stream uint16) error {
 
 func (g *gnb) sendOrLog(m nsap.Message, stream uint16) {
 	if err := g.send(m, stream); err != nil {
-		g.log.Warn("nsgnb: send failed", "msg", fmt.Sprintf("%T", m), "err", err)
+		g.log.Warn("send failed", "msg", fmt.Sprintf("%T", m), "err", err)
 	}
 }
 
@@ -258,7 +259,7 @@ func (g *gnb) handle(ctx context.Context, raw []byte) (time.Duration, bool) {
 	if err != nil {
 		// TS 38.483 8.2.3: an error in an incoming message that cannot
 		// be answered with a failure message gets an ERROR INDICATION
-		g.log.Warn("nsgnb: PDU not understood", "err", err)
+		g.log.Warn("PDU not understood", "err", err)
 		ei := nsap.ErrorIndication{Cause: protocolCause(nsap.ProtoTransferSyntaxError)}
 		if p != nil {
 			ei.Cause = protocolCause(nsap.ProtoAbstractSyntaxErrorReject)
@@ -280,7 +281,7 @@ func (g *gnb) handle(ctx context.Context, raw []byte) (time.Duration, bool) {
 		g.mu.Lock()
 		g.setupDone = true
 		g.mu.Unlock()
-		g.log.Info("nsgnb: Ns set up", "gnb", g.cfg.GNBID, "senf", x.SenFName.String())
+		g.log.Info("Ns set up", "gnb", g.cfg.GNBID, "senf", x.SenFName.String())
 		return 0, false
 	case nsap.NsSetupFailure:
 		var wait time.Duration
@@ -288,10 +289,10 @@ func (g *gnb) handle(ctx context.Context, raw []byte) (time.Duration, bool) {
 			// "the gNB shall wait at least for the indicated time" (8.2.1)
 			wait = time.Duration(nsap.TimeToWaitSeconds[x.TimeToWait]) * time.Second
 		}
-		g.log.Warn("nsgnb: Ns setup refused", "cause", x.Cause, "time_to_wait", wait)
+		g.log.Warn("Ns setup refused", "cause", x.Cause, "time_to_wait", wait)
 		return wait, true
 	case nsap.ErrorIndication:
-		g.log.Warn("nsgnb: error indication from the SenF", "cause", x.Cause, "diag", x.Diag)
+		g.log.Warn("Error Indication from the SenF", "cause", x.Cause, "diag", x.Diag)
 		return 0, false
 	case nsap.RANConfigurationUpdateAcknowledge, nsap.RANConfigurationUpdateFailure:
 		return 0, false
@@ -380,7 +381,7 @@ func (g *gnb) initiate(ctx context.Context, x nsap.SensingRequest) {
 			}
 			r := g.results(res.Result, m.area())
 			g.sendOrLog(nsap.SensingResponse{MeasurementID: m.id, Results: &r}, streamCommon)
-			g.log.Info("nsgnb: one-time measurement answered", "measurement", m.id, "points", count(r))
+			g.log.Info("one-time measurement answered", "measurement", m.id, "points", count(r))
 		}()
 		return
 	}
@@ -390,7 +391,7 @@ func (g *gnb) initiate(ctx context.Context, x nsap.SensingRequest) {
 		g.hub.release()
 		return
 	}
-	g.log.Info("nsgnb: measurement started", "measurement", m.id, "mode", modeName(x.Mode))
+	g.log.Info("measurement started", "measurement", m.id, "mode", modeName(x.Mode))
 	go func() {
 		defer g.hub.release()
 		g.report(ctx, m)
@@ -464,7 +465,7 @@ func (g *gnb) report(ctx context.Context, m *measurement) {
 			}
 		}
 		if err := g.send(nsap.SensingReport{MeasurementID: m.id, Results: r}, streamReport); err != nil {
-			g.log.Warn("nsgnb: report not sent", "measurement", m.id, "err", err)
+			g.log.Warn("report not sent", "measurement", m.id, "err", err)
 			return
 		}
 	}
@@ -523,7 +524,7 @@ func (g *gnb) modify(x nsap.SensingModificationRequest) {
 	}
 	m.mu.Unlock()
 	g.sendOrLog(nsap.SensingModificationResponse{MeasurementID: x.MeasurementID}, streamCommon)
-	g.log.Info("nsgnb: measurement modified", "measurement", x.MeasurementID, "area", x.Area != nil)
+	g.log.Info("measurement modified", "measurement", x.MeasurementID, "area", x.Area != nil)
 }
 
 func (g *gnb) forget(id int) {
@@ -539,7 +540,7 @@ func (g *gnb) stop(id int) {
 	g.mu.Unlock()
 	if ok {
 		close(m.stop)
-		g.log.Info("nsgnb: measurement aborted by the SenF", "measurement", id)
+		g.log.Info("measurement aborted by the SenF", "measurement", id)
 	}
 }
 
@@ -563,7 +564,7 @@ func (g *gnb) endAll(c nsap.Cause) {
 	for _, m := range ms {
 		close(m.stop)
 		g.sendOrLog(nsap.SensingFailureIndication{MeasurementID: m.id, Cause: c}, streamCommon)
-		g.log.Info("nsgnb: measurement ended by the gNB", "measurement", m.id, "cause", c)
+		g.log.Info("measurement ended by the gNB", "measurement", m.id, "cause", c)
 	}
 }
 

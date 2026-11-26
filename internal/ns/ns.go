@@ -90,7 +90,14 @@ func Listen(cfg Config, log *slog.Logger) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ns: listen %s: %w", net.JoinHostPort(cfg.BindAddress, strconv.Itoa(cfg.Port)), err)
 	}
-	return &Server{cfg: cfg, log: log, ln: ln, gnbs: map[string]*GNB{}, handlers: map[measKey]Handler{}, nextID: map[string]int{}}, nil
+	return &Server{cfg: cfg, log: log.With("part", "ns"), ln: ln, gnbs: map[string]*GNB{}, handlers: map[measKey]Handler{}, nextID: map[string]int{}}, nil
+}
+
+// StatusNumbers returns the Ns numbers for the TossiCore status line: the gNBs set up and their measurements.
+func (s *Server) StatusNumbers() []any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return []any{"gnbs", len(s.gnbs), "measurements", len(s.handlers)}
 }
 
 // Addr returns the listening address.
@@ -118,7 +125,7 @@ func (s *Server) Serve(ctx context.Context) error {
 			return err
 		}
 		if err := c.SubscribeEvents(sctp.SCTP_EVENT_DATA_IO); err != nil {
-			s.log.Warn("ns: subscribe SCTP events", "err", err)
+			s.log.Warn("SCTP events not subscribed", "err", err)
 		}
 		a := &association{srv: s, conn: c, log: s.log.With("peer", c.RemoteAddr().String()), pending: map[pendKey]chan nsap.Message{}}
 		go a.run()
@@ -172,7 +179,7 @@ func (a *association) run() {
 		n, _, err := a.conn.SCTPRead(buf)
 		if err != nil {
 			if !errors.Is(err, net.ErrClosed) {
-				a.log.Info("ns: association closed", "err", err)
+				a.log.Info("Ns association closed", "err", err)
 			}
 			return
 		}
@@ -208,7 +215,7 @@ func (a *association) close() {
 	if !lost {
 		return
 	}
-	a.log.Info("ns: gNB lost", "gnb", a.gnb.Key)
+	a.log.Info("gNB lost", "gnb", a.gnb.Key)
 	for i, k := range failed {
 		hs[i].Failed(a.gnb, k.id, nsap.Cause{Group: nsap.CauseTransport, Value: 0})
 	}
@@ -222,7 +229,7 @@ func protocolError(v int) *nsap.Cause { return &nsap.Cause{Group: nsap.CauseProt
 func (a *association) handle(raw []byte) {
 	m, p, err := nsap.Parse(raw)
 	if err != nil {
-		a.log.Warn("ns: PDU not understood", "err", err)
+		a.log.Warn("PDU not understood", "err", err)
 		ei := nsap.ErrorIndication{Cause: protocolError(nsap.ProtoAbstractSyntaxErrorReject)}
 		if p != nil {
 			var ie *nsap.IEError
@@ -238,7 +245,7 @@ func (a *association) handle(raw []byte) {
 			ei.Cause = protocolError(nsap.ProtoTransferSyntaxError)
 		}
 		if serr := a.send(ei); serr != nil {
-			a.log.Warn("ns: send error indication", "err", serr)
+			a.log.Warn("Error Indication not sent", "err", serr)
 		}
 		return
 	}
@@ -263,14 +270,14 @@ func (a *association) handle(raw []byte) {
 		}
 		a.srv.mu.Unlock()
 		a.sendOrLog(nsap.RANConfigurationUpdateAcknowledge{})
-		a.log.Info("ns: RAN configuration updated", "gnb", a.gnb.Key)
+		a.log.Info("RAN configuration updated", "gnb", a.gnb.Key)
 	case nsap.ErrorIndication:
-		a.log.Warn("ns: error indication from gNB", "cause", x.Cause, "diag", x.Diag)
+		a.log.Warn("Error Indication from the gNB", "cause", x.Cause, "diag", x.Diag)
 	case nsap.SensingReport:
 		if h := a.srv.handler(a.gnb.Key, x.MeasurementID); h != nil {
 			h.Report(a.gnb, x, now)
 		} else {
-			a.log.Warn("ns: report for unknown measurement", "id", x.MeasurementID)
+			a.log.Warn("report for unknown measurement", "id", x.MeasurementID)
 		}
 	case nsap.SensingFailureIndication:
 		a.srv.mu.Lock()
@@ -297,7 +304,7 @@ func (a *association) handle(raw []byte) {
 // gNB notices on its own (no response before its timer).
 func (a *association) sendOrLog(m nsap.Message) {
 	if err := a.send(m); err != nil {
-		a.log.Warn("ns: send failed", "err", err)
+		a.log.Warn("send failed", "err", err)
 	}
 }
 
@@ -314,15 +321,15 @@ func (a *association) setup(x nsap.NsSetupRequest) {
 	watchers := append([]func(*GNB, bool){}, s.watchers...)
 	s.mu.Unlock()
 	if old != nil && old.conn != a {
-		a.log.Info("ns: gNB set up again, previous association replaced", "gnb", g.Key)
+		a.log.Info("gNB set up again, previous association replaced", "gnb", g.Key)
 		_ = old.conn.conn.Close()
 	}
 	a.gnb = g
 	if err := a.send(nsap.NsSetupResponse{SenFName: nsap.Name{Printable: s.cfg.SenFName}}); err != nil {
-		a.log.Warn("ns: send setup response", "err", err)
+		a.log.Warn("Ns Setup Response not sent", "err", err)
 		return
 	}
-	a.log.Info("ns: gNB set up", "gnb", g.Key, "name", g.Name, "areas", len(g.Areas), "trps", len(g.TRPs))
+	a.log.Info("gNB set up", "gnb", g.Key, "name", g.Name, "areas", len(g.Areas), "trps", len(g.TRPs))
 	for _, w := range watchers {
 		w(g, true)
 	}
@@ -336,7 +343,7 @@ func (a *association) answer(proc, meas int, m nsap.Message) {
 	if ch != nil {
 		ch <- m
 	} else {
-		a.log.Warn("ns: unexpected answer", "procedure", proc, "measurement", meas)
+		a.log.Warn("unexpected answer", "procedure", proc, "measurement", meas)
 	}
 }
 
@@ -392,7 +399,7 @@ func (s *Server) AbortMeasurement(g *GNB, id int) {
 	delete(s.handlers, measKey{g.Key, id})
 	s.mu.Unlock()
 	if err := g.conn.send(nsap.SensingAbort{MeasurementID: id}); err != nil {
-		s.log.Warn("ns: send sensing abort", "gnb", g.Key, "err", err)
+		s.log.Warn("Sensing Abort not sent", "gnb", g.Key, "err", err)
 	}
 }
 

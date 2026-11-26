@@ -40,7 +40,7 @@ type notifier struct {
 
 func newNotifier(c *http.Client, log *slog.Logger, uri func() string, failed func(error)) *notifier {
 	n := &notifier{
-		client: c, log: log, queue: make(chan models.SensingServiceNotification, 64), uri: uri,
+		client: c, log: log.With("part", "notify"), queue: make(chan models.SensingServiceNotification, 64), uri: uri,
 		failed: failed, backoff: []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second},
 		timeout: 2 * time.Second, done: make(chan struct{}),
 	}
@@ -59,7 +59,7 @@ func (n *notifier) send(m models.SensingServiceNotification) {
 		default:
 			select {
 			case old := <-n.queue:
-				n.log.Warn("notification dropped, consumer too slow", "notifCorreId", old.NotifCorreID)
+				n.log.Warn("notification dropped, consumer too slow", "notif_corre_id", old.NotifCorreID)
 			default:
 			}
 		}
@@ -90,7 +90,7 @@ func (n *notifier) run() {
 		}
 		body, err := json.Marshal(m)
 		if err != nil {
-			n.log.Error("encode notification", "err", err)
+			n.log.Error("Notification not encoded", "err", err)
 			continue
 		}
 		var last error

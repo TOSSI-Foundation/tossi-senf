@@ -113,11 +113,13 @@ type Client struct {
 	http    *http.Client
 	log     *slog.Logger
 	profile Profile
+	// Registered, when set, is called after each successful registration (the first one makes the SenF ready).
+	Registered func(heartbeat time.Duration)
 }
 
 // New returns an NRF client.
 func New(c *config.Config, h *http.Client, log *slog.Logger) *Client {
-	return &Client{cfg: c, http: h, log: log, profile: BuildProfile(c)}
+	return &Client{cfg: c, http: h, log: log.With("part", "nrf"), profile: BuildProfile(c)}
 }
 
 func (c *Client) url() string {
@@ -212,7 +214,10 @@ func (c *Client) Run(ctx context.Context) {
 			}
 		}
 	}
-	c.log.Info("registered in the NRF", "nfInstanceId", c.cfg.NfInstanceID, "heartbeat", hb)
+	c.log.Info("Registered in the NRF", "nf_instance", c.cfg.NfInstanceID, "heartbeat_s", int(hb.Seconds()))
+	if c.Registered != nil {
+		c.Registered(hb)
+	}
 	t := time.NewTicker(hb)
 	defer t.Stop()
 	for {

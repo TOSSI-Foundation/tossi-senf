@@ -34,6 +34,12 @@ type Config struct {
 	Source        Source         `json:"source"`
 	Processing    *fusion.Params `json:"processing,omitempty"`
 	Tracking      *Tracking      `json:"tracking,omitempty"`
+	Logging       Logging        `json:"logging"`
+}
+
+// Logging selects the log level, as in every TossiCore NF.
+type Logging struct {
+	Level string `json:"level"` // debug, info, warn, error
 }
 
 // Sbi is the service based interface of the SenF.
@@ -147,6 +153,7 @@ func Parse(raw []byte) (*Config, error) {
 		Nrf:     Nrf{HeartbeatSeconds: 10},
 		Sensing: Sensing{ConfidencePercent: 68, MeasurementIntervalMs: 1024, OneTimeRounds: 5},
 		Source:  Source{Type: "sim"},
+		Logging: Logging{Level: "info"},
 		// pre-filled so a partial block only changes what it names
 		Processing: func() *fusion.Params { p := fusion.DefaultParams; return &p }(),
 	}
