@@ -53,6 +53,10 @@ type Config struct {
 	// CleanTargets, when positive, makes SenseMono detect by successive
 	// cancellation (clean.go), up to this many targets per CPI.
 	CleanTargets int
+	// CleanKappa is the residual guard of the cancellation (clean.go):
+	// a candidate weaker than this times the power the extracted targets'
+	// responses put in its cell is their residual. 0: CleanKappaDefault.
+	CleanKappa float64
 
 	TxPowerDBm    float64
 	ElementGainDB float64 // maximum element gain, dBi (TR 38.901 table 7.3-1: 8)

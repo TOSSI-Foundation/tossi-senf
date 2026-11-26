@@ -1564,3 +1564,133 @@ func TestLabCleanCPI(t *testing.T) {
 		t.Logf("  extracted %d: r %.1f vr %.2f az %.1f zen %.1f SNR %.1f dB", k, d.Range, d.Vr, d.Az/Deg, d.Zen/Deg, 10*math.Log10(d.SNR))
 	}
 }
+
+// TestLabSensitivity: the production SenseMono (CLEAN, SFN timing) with the
+// residual guard at 0.15, 0.25 and 0.35, each scored with a strict, the
+// default and a loose matching tolerance, on the CPIs of SENF_LAB_DIRS.
+func TestLabSensitivity(t *testing.T) {
+	dirs := os.Getenv("SENF_LAB_DIRS")
+	if dirs == "" {
+		t.Skip("SENF_LAB_DIRS not set")
+	}
+	trp := TRP{Orient: geo.Orientation{Bearing: 0}}
+	tols := []struct {
+		name  string
+		r, vr float64
+	}{{"strict <3 m <0.5 m/s", 3, 0.5}, {"default <6 m <1 m/s", 6, 1}, {"loose <10 m <2.2 m/s", 10, 2.2}}
+	for _, dir := range filepath.SplitList(dirs) {
+		fs, first, ws, truth := labLoad(t, dir)
+		g := GridMu(fs, 1, 51)
+		sfn0 := labSFN0(t, dir)
+		hs := int64(g.HalfSubframe())
+		for _, kappa := range []float64{0.15, 0.25, 0.35} {
+			c := MonoBaseline()
+			c.NH, c.NV = 2, 2
+			c.CleanKappa = kappa
+			hits := make([]int, len(tols))
+			fa := make([]int, len(tols))
+			drones, cpis := 0, 0
+			for _, w := range ws {
+				tx, rx := labChannels(t, dir, w)
+				off := int(((sfn0-int64(w.From))%hs + hs) % hs)
+				dets, err := c.SenseMono(g, tx, rx, off, 0, trp)
+				if err != nil {
+					t.Fatal(err)
+				}
+				centre := float64(w.From+uint64(off+g.SymbolStart(c.Occasions/2))-first) / fs
+				i := sort.Search(len(truth), func(i int) bool { return truth[i].T > centre }) - 1
+				tr := truth[max(i, 0)]
+				cpis++
+				drones += len(tr.Range)
+				for ti, tol := range tols {
+					hit := make([]bool, len(tr.Range))
+					for _, d := range dets {
+						ok := false
+						for j := range tr.Range {
+							if math.Abs(d.Range-tr.Range[j]) < tol.r && math.Abs(d.Vr-tr.Vr[j]) < tol.vr {
+								hit[j], ok = true, true
+							}
+						}
+						if !ok {
+							fa[ti]++
+						}
+					}
+					for _, h := range hit {
+						if h {
+							hits[ti]++
+						}
+					}
+				}
+			}
+			for ti, tol := range tols {
+				t.Logf("%s | kappa %.2f | %-22s: detected %5.1f %%, false %.2f per CPI",
+					filepath.Base(filepath.Dir(dir)), kappa, tol.name, 100*float64(hits[ti])/float64(drones), float64(fa[ti])/float64(cpis))
+			}
+		}
+	}
+}
+
+// TestLabAngleErrors: on the CPIs of SENF_LAB, the detections matched to a
+// drone (range and radial velocity) with an angle error over 10 degrees, and
+// whether another drone shares their range-Doppler cell (within 1.5 range
+// and 1.5 Doppler bins), which a single detection cannot resolve.
+func TestLabAngleErrors(t *testing.T) {
+	dir := os.Getenv("SENF_LAB")
+	if dir == "" {
+		t.Skip("SENF_LAB not set")
+	}
+	c := MonoBaseline()
+	c.NH, c.NV = 2, 2
+	trp := TRP{Orient: geo.Orientation{Bearing: 0}}
+	fs, first, ws, truth := labLoad(t, dir)
+	g := GridMu(fs, 1, 51)
+	sfn0 := labSFN0(t, dir)
+	hs := int64(g.HalfSubframe())
+	nr, _ := c.RangeBins()
+	binR := geo.SpeedOfLight / (2 * float64(nr) * c.SCS())
+	binV := c.Lambda() / (2 * float64(c.Occasions) * c.Trs())
+	var matched, big, bigShared, pairs, cpis int
+	for _, w := range ws {
+		tx, rx := labChannels(t, dir, w)
+		off := int(((sfn0-int64(w.From))%hs + hs) % hs)
+		dets, err := c.SenseMono(g, tx, rx, off, 0, trp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		centre := float64(w.From+uint64(off+g.SymbolStart(c.Occasions/2))-first) / fs
+		i := sort.Search(len(truth), func(i int) bool { return truth[i].T > centre }) - 1
+		tr := truth[max(i, 0)]
+		cpis++
+		shared := func(j int) bool {
+			for q := range tr.Range {
+				if q != j && math.Abs(tr.Range[q]-tr.Range[j]) < 1.5*binR && math.Abs(tr.Vr[q]-tr.Vr[j]) < 1.5*binV {
+					return true
+				}
+			}
+			return false
+		}
+		for j := range tr.Range {
+			if shared(j) {
+				pairs++
+			}
+		}
+		for _, d := range dets {
+			for j := range tr.Range {
+				if math.Abs(d.Range-tr.Range[j]) < 6 && math.Abs(d.Vr-tr.Vr[j]) < 1 {
+					matched++
+					da := math.Abs(geo.Wrap(d.Az-tr.Az[j]*Deg, 2*math.Pi)) / Deg
+					dz := math.Abs(d.Zen/Deg - tr.Zen[j])
+					if math.Max(da, dz) > 10 {
+						big++
+						if shared(j) {
+							bigShared++
+						}
+					}
+					break
+				}
+			}
+		}
+	}
+	t.Logf("%d CPIs: %d drone-CPIs share a range-Doppler cell with another drone; %d matched detections, %d with an angle error > 10 deg, %d of those in a shared cell",
+		cpis, pairs, matched, big, bigShared)
+}

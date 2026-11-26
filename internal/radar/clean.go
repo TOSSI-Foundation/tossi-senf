@@ -38,12 +38,13 @@ import (
 //
 // The cancellation is not perfect (fractional position, two targets in one
 // range bin): on the bench it leaves at most -7 dB of the subtracted
-// response in a cell. A candidate cell weaker than CleanKappa times the
+// response in a cell. A candidate cell weaker than Config.CleanKappa times the
 // power the extracted targets' responses put there is taken as their
 // residual, not as a target.
 
-// CleanKappa is the residual guard of the cancellation (see above).
-const CleanKappa = 0.25
+// CleanKappaDefault is the residual guard of the cancellation (see
+// above) when Config.CleanKappa is not set.
+const CleanKappaDefault = 0.25
 
 // cleanMask is what the unit response needs from SenseMono: the REs each
 // symbol used, the window and the per symbol normalization, grouped for
@@ -240,6 +241,10 @@ func (c Config) detectClean(t TRP, cube *Cube, m *cleanMask) []Detection {
 	if c.TDDPeriod > 0 {
 		step = float64(o) * c.SlowTime / c.TDDPeriod
 	}
+	kappa := c.CleanKappa
+	if kappa <= 0 {
+		kappa = CleanKappaDefault
+	}
 	model := make([][]float64, len(p))
 	for i := range model {
 		model[i] = make([]float64, len(p[i]))
@@ -249,7 +254,7 @@ func (c Config) detectClean(t TRP, cube *Cube, m *cleanMask) []Detection {
 		var best cell
 		found := false
 		for _, k := range c.CFAR(p, cube.U) {
-			if p[k.n][k.d] <= CleanKappa*model[k.n][k.d] {
+			if p[k.n][k.d] <= kappa*model[k.n][k.d] {
 				continue
 			}
 			if !found || p[k.n][k.d] > p[best.n][best.d] {
