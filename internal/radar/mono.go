@@ -156,6 +156,9 @@ func (c Config) SenseMono(g Grid, tx []complex64, rx [][]complex64, off, first i
 	}
 	wg.Wait()
 	fillGaps(cube, norm)
+	if c.CleanTargets > 0 {
+		return c.detectClean(t, cube, newCleanMask(c, used, norm, w)), nil
+	}
 	return c.Detect(t, cube), nil
 }
 
@@ -170,6 +173,9 @@ func MonoBaseline() Config {
 	c.NH, c.NV = 1, 1
 	// the DDDSU pattern (2.5 ms) of the bench and of the LiteOn DU
 	c.TDDPeriod = 2.5e-3
+	// successive cancellation: a strong target's range sidelobes (the gaps
+	// of a varying allocation) and TDD copies leave with it (clean.go)
+	c.CleanTargets = 8
 	// the range sidelobes of a target from the gaps of the used RE set are
 	// 7 to 9 dB down on the bench (evidence/monostatic-sidecar-20261124);
 	// a small array's beam is wide

@@ -50,6 +50,9 @@ type Config struct {
 	// seconds: a detection at a Doppler offset of a multiple of 1/TDDPeriod
 	// from a stronger one at the same range is dropped (tddGhost)
 	TDDPeriod float64
+	// CleanTargets, when positive, makes SenseMono detect by successive
+	// cancellation (clean.go), up to this many targets per CPI.
+	CleanTargets int
 
 	TxPowerDBm    float64
 	ElementGainDB float64 // maximum element gain, dBi (TR 38.901 table 7.3-1: 8)

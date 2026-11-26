@@ -378,11 +378,7 @@ func (c Config) Detect(t TRP, cube *Cube) []Detection {
 	cells := c.CFAR(p, cube.U)
 	nr, _ := c.RangeBins()
 	o := cube.O
-	lam := c.Lambda()
-	df := c.SCS()
-	nsc := float64(c.NSC)
-	oo := float64(o)
-	binR := geo.SpeedOfLight / (2 * float64(nr) * df)
+	binR := geo.SpeedOfLight / (2 * float64(nr) * c.SCS())
 	out := make([]Detection, 0, len(cells))
 	snap := make([]complex128, cube.U)
 	for _, k := range cells {
@@ -393,38 +389,10 @@ func (c Config) Detect(t TRP, cube *Cube) []Detection {
 		}
 		dn := interp(p[k.n-1][k.d], v, p[k.n+1][k.d])
 		dd := interp(p[k.n][(k.d+o-1)%o], v, p[k.n][(k.d+1)%o])
-		det := Detection{RangeBin: float64(k.n) + dn, DopplerBin: float64(k.d-o/2) + dd, SNR: rho, power: v}
-		det.Range = det.RangeBin * binR
-		det.Vr = geo.Wrap(-lam*det.DopplerBin/(2*oo*c.Trs()), c.Period())
 		for u := range snap {
 			snap[u] = complex128(cube.X[u][k.n][k.d])
 		}
-		det.PhiLCS, det.ThetaLCS = c.Angles(snap)
-		det.Az, det.Zen, _ = geo.Angles(t.Orient.LCSToENU(det.PhiLCS, det.ThetaLCS))
-		// 7.8
-		u := float64(cube.U)
-		det.SigR = math.Max(c.SigmaFactorR*geo.SpeedOfLight/(4*math.Pi*df)*math.Sqrt(6/(u*rho*(nsc*nsc-1))), c.FloorR)
-		det.SigVr = math.Max(c.SigmaFactorV*lam/(4*math.Pi*c.Trs())*math.Sqrt(6/(u*rho*(oo*oo-1))), c.FloorV)
-		nh, nv := float64(c.NH), float64(c.NV)
-		// one element along an axis resolves no angle on it: the spatial
-		// frequency is unknown over its whole period (not 6/0, which turns
-		// into NaN below where a is 0)
-		sPsiH, sPsiV := 1.0, 1.0
-		if nh > 1 {
-			sPsiH = math.Sqrt(6/(nv*rho*nh*(nh*nh-1))) / (2 * math.Pi)
-		}
-		if nv > 1 {
-			sPsiV = math.Sqrt(6/(nh*rho*nv*(nv*nv-1))) / (2 * math.Pi)
-		}
-		sth := math.Max(math.Sin(det.ThetaLCS), 1e-3)
-		sTheta := sPsiV / c.DV / sth
-		cph := math.Max(math.Abs(math.Cos(det.PhiLCS)), 1e-3)
-		a := math.Cos(det.ThetaLCS) * math.Sin(det.PhiLCS)
-		sy := sPsiH / c.DH
-		sPhi := math.Sqrt(sy*sy+a*a*sTheta*sTheta) / (sth * cph)
-		det.SigAz = min(math.Max(c.SigmaFactorA*sPhi, c.FloorA), math.Pi)
-		det.SigZen = min(math.Max(c.SigmaFactorA*sTheta, c.FloorA), math.Pi/2)
-		out = append(out, det)
+		out = append(out, c.detection(t, float64(k.n)+dn, float64(k.d-o/2)+dd, rho, v, snap))
 	}
 	// strongest map cell per range bin over every Doppler bin, the notch
 	// included (a target near zero velocity is not tested but its

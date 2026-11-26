@@ -16,12 +16,14 @@ package monosense
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math"
 	"math/cmplx"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"time"
 
@@ -79,7 +81,11 @@ type Options struct {
 	RangeOffset  float64   `json:"range_offset_m"`
 	// Dets, when set, is a file for the detections of every CPI (JSON lines).
 	Dets string `json:"dets_file"`
-	Seed uint64 `json:"seed"`
+	// DumpDir, when set, receives every sensed CPI's transmitted and
+	// received samples as given to the radar (tools/tapdump's format), for
+	// offline analysis (internal/radar lab_test.go).
+	DumpDir string `json:"dump_dir"`
+	Seed    uint64 `json:"seed"`
 	// TapWait is how long to wait for the tap file to appear.
 	TapWait time.Duration `json:"-"`
 	// Retry is the pause before connecting to the SenF again (default 5 s).
@@ -138,6 +144,8 @@ type sensor struct {
 	tapr        *sensetap.Reader
 	start       time.Time // radio time 0 on the wall clock (the NTP time of the reports)
 	sfnChecked  bool
+	dumpDir     string
+	dumped      []map[string]any
 	warnedSFN   bool
 }
 
@@ -206,7 +214,7 @@ func Run(ctx context.Context, o Options, mem []byte, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	s.tapr, s.start = r, time.Now()
+	s.tapr, s.start, s.dumpDir = r, time.Now(), o.DumpDir
 	ncfg := nsgnb.Config{
 		SenF: o.SenF, Port: o.Port, Bind: o.Bind, PPID: o.PPID, DSCP: o.DSCP,
 		PLMN: plmn, GNBID: uint32(o.GNBID), IDBits: o.GNBIDBits, Name: o.Name,
@@ -295,8 +303,19 @@ func (s *sensor) points(ctx context.Context) ([]fusion.Point, uint64, error) {
 			}
 		}
 	}
+	if s.dumpDir != "" {
+		s.dump(from, txw, rxw)
+	}
 	leak := LeakPhases(txw[0], rxw)
+	// the symbol grid: the gNB's own (SFN 0 reference of the tap, exact)
+	// when it gives it; FindOffset, from the cyclic prefixes, can lock a
+	// few symbols or samples off (on the Sionna bench in 2 CPIs of 3), and a
+	// misaligned FFT window leaves the leakage in the map
 	off := g.FindOffset(txw[0])
+	if sfn0, ok := s.tapr.SFN0(); ok {
+		hs := int64(g.HalfSubframe())
+		off = int(((sfn0-int64(from))%hs + hs) % hs)
+	}
 	dets, err := s.cfg.SenseMono(g, txw[0], rxw, off, 0, s.trp)
 	if err != nil {
 		return nil, 0, err
@@ -366,4 +385,35 @@ func LeakPhases(tx []complex64, rx [][]complex64) [][2]float64 {
 		out[u] = [2]float64{round3(-20 * math.Log10(cmplx.Abs(gain))), round3(cmplx.Phase(gain*cmplx.Conj(ref)) * 180 / math.Pi)}
 	}
 	return out
+}
+
+// dump writes one CPI's windows (TX channel, then every receive port, as
+// complex64) and the index of the windows so far.
+func (s *sensor) dump(from uint64, tx, rx [][]complex64) {
+	if err := os.MkdirAll(s.dumpDir, 0o755); err != nil {
+		s.log.Warn("sensing: dump", "err", err)
+		s.dumpDir = ""
+		return
+	}
+	name := fmt.Sprintf("cpi-%d.c64", from)
+	f, err := os.Create(filepath.Join(s.dumpDir, name))
+	if err != nil {
+		s.log.Warn("sensing: dump", "err", err)
+		return
+	}
+	defer f.Close()
+	n := len(tx[0])
+	b := make([]byte, 8*n)
+	for _, ch := range append([][]complex64{tx[0]}, rx...) {
+		for i, v := range ch {
+			binary.LittleEndian.PutUint32(b[8*i:], math.Float32bits(real(v)))
+			binary.LittleEndian.PutUint32(b[8*i+4:], math.Float32bits(imag(v)))
+		}
+		_, _ = f.Write(b)
+	}
+	s.dumped = append(s.dumped, map[string]any{"file": name, "from": from, "samples": n, "rx_ports": len(rx), "radio_time_s": float64(from) / s.g.FS})
+	first, _ := s.idx.First(sensetap.RX)
+	sfn0, known := s.tapr.SFN0()
+	meta, _ := json.MarshalIndent(map[string]any{"srate_hz": s.g.FS, "sfn0_radio_ts": sfn0, "sfn0_known": known, "first_rx_ts": first, "windows": s.dumped}, "", " ")
+	_ = os.WriteFile(filepath.Join(s.dumpDir, "index.json"), meta, 0o644)
 }

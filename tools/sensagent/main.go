@@ -65,6 +65,7 @@ func main() {
 	nv := flag.Int("nv", 1, "receive array rows (see -nh)")
 	rangeOffset := flag.Float64("rangeoffset", 0, "with -tap: metres subtracted from every range (the radio's fixed TX to RX delay; calibrate with a reflector at a known distance)")
 	portPhase := flag.String("portphase", "", "with -tap: receive port phase corrections in degrees, comma separated (calibration)")
+	dumpDir := flag.String("dump", "", "with -tap: directory for every sensed CPI's samples as given to the radar (offline analysis)")
 	detsPath := flag.String("dets", "", "with -tap: file for the detections of every CPI (JSON lines, radio time)")
 	sionnaPaths := flag.String("sionna", "", "with -mono: apply the echo paths of a Sionna RT sensing run (tools/sionna/export_paths.py) instead of -targets drones; the leakage is the run's computed coupling plus -sionna-isolation")
 	sionnaIso := flag.Float64("sionna-isolation", 0, "with -sionna: extra TX to RX isolation on top of the run's coupling, dB")
@@ -88,7 +89,7 @@ func main() {
 	if *tapPath != "" {
 		err := monosense.Run(ctx, monosense.Options{Tap: *tapPath, FS: *fs, Mu: *mu, PRB: *prb, NH: *nh, NV: *nv,
 			Lat: *lat, Lon: *lon, Height: *height, BearingDeg: *bearing, Seed: *seed,
-			SenF: *senf, Bind: *bind, Port: *port, Dets: *detsPath, TapWait: 60 * time.Second,
+			SenF: *senf, Bind: *bind, Port: *port, Dets: *detsPath, DumpDir: *dumpDir, TapWait: 60 * time.Second,
 			PortPhaseDeg: parseFloats(*portPhase), RangeOffset: *rangeOffset}, nil, log)
 		if err != nil && ctx.Err() == nil {
 			log.Error("sidecar", "err", err)
