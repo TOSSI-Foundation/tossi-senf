@@ -32,7 +32,7 @@ Five repositories take part. The SenF is a new NF. Tossi-libs, the NRF and the N
    - It uses Tossi-libs `util/logger` only (its log lines are TossiCore lines, as every NF's; that package is in `main`, so this step does not wait for step 1). Like the other NFs, `go.mod` replaces Tossi-libs with the sibling repo `../tossi-libs`; TOSSI-CORE's `go.work` replaces it with `libs/tossi-libs`.
    - Image: `make image VERSION=<tag>` (passes `../tossi-libs` as the build context `tossilibs`, and the version and commit for the `TossiCore SENF starting` line).
 5. **tossi-deploy.** Merge `senf` into `main` after the images of steps 2 to 4 are published.
-   - `release.yaml` names images built locally on the test host (`tossi/nrf:3.1.3-senf-29741a1`, `tossi/nef:1.2.5-senf-250cb78`, `tossi/senf:0.3.0-eba4751`), not pushed to any registry. Replace them with the published tags.
+   - `release.yaml` names images built locally on the test host (`tossi/nrf:3.1.3-senf-29741a1`, `tossi/nef:1.2.5-senf-250cb78`, `tossi/senf:0.4.0-7bfa3c2`), not pushed to any registry. Replace them with the published tags.
 
 Checked on 2026-11-14. Each bundle in the hand-over:
 
