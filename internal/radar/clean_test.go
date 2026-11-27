@@ -16,7 +16,7 @@ import (
 // refUnit is the unit response the plain way: the pipeline of SenseMono
 // applied to a synthesized target (the oracle of cleanMask.unit).
 func refUnit(c Config, used [][]bool, norm []float64, nR, dD float64) [][]complex64 {
-	return labUnit(c, used, norm, nR, dD)
+	return bruteUnit(c, used, norm, nR, dD)
 }
 
 // messyMask is a CPI's RE use as a loaded, TDD gNB gives it: slots with
@@ -200,68 +200,6 @@ func combs(g Grid, x []complex64, off int) {
 	}
 }
 
-// TestCleanExactPositionExperiment: the strong target of
-// TestSenseMonoCleanStrongTarget subtracted once with the interpolated and
-// once with its true position; the largest residual cell away from it.
-func TestCleanExactPositionExperiment(t *testing.T) {
-	g := GridMu(23.04e6, 1, 51)
-	c := MonoBaseline()
-	c.Occasions = 256
-	c.NH, c.NV = 2, 2
-	rng := rand.New(rand.NewPCG(5, 6))
-	const pre = 3000
-	x, _ := synthOFDM(g, pre, c.Occasions+28, rng)
-	tdd(g, x, pre)
-	combs(g, x, pre)
-	trp := TRP{Orient: geo.Orientation{Bearing: 0}}
-	pos := geo.Direction(5*deg, math.Pi/2-15*deg).Scale(95)
-	vel := geo.Vec3{0, 9, 0}
-	rx := monoScene(g, c, x, 65, 15, pos, vel, trp, rng)
-	mid := pos.Add(vel.Scale(float64(pre+g.SymbolStart(c.Occasions/2)) / g.FS))
-	_, _, tr := geo.Angles(mid)
-	vr := mid.Dot(vel) / mid.Norm()
-	nr, _ := c.RangeBins()
-	binR := geo.SpeedOfLight / (2 * float64(nr) * c.SCS())
-	rTrue := tr / binR
-	dTrue := -vr * 2 * float64(c.Occasions) * c.Trs() / c.Lambda()
-	for _, exact := range []bool{false, true} {
-		cube, used, norm := labCube(c, g, x, rx, pre)
-		p := c.Doppler(cube)
-		o := cube.O
-		bn, bd, bv := 0, 0, 0.0
-		for n := 3; n < len(p)-1; n++ {
-			for d := range p[n] {
-				if p[n][d] > bv && abs(d-o/2) > 1 {
-					bn, bd, bv = n, d, p[n][d]
-				}
-			}
-		}
-		r := float64(bn) + interp(p[bn-1][bd], bv, p[bn+1][bd])
-		d := float64(bd-o/2) + interp(p[bn][bd-1], bv, p[bn][bd+1])
-		if exact {
-			r, d = rTrue, dTrue
-		}
-		m := newCleanMask(c, used, norm, Hann(c.NSC))
-		P := m.unit(c, r, m.rangeTransforms(r), d)
-		a, _ := fitAll(cube.X, P)
-		worst, wn, wd := 0.0, 0, 0
-		for i := range p {
-			for j := range p[i] {
-				var s float64
-				for u := range cube.X {
-					v := complex128(cube.X[u][i][j]) - a[u]*complex128(P[i][j])
-					s += real(v)*real(v) + imag(v)*imag(v)
-				}
-				if s > worst {
-					worst, wn, wd = s, i, j
-				}
-			}
-		}
-		t.Logf("exact %v: position (%.3f, %.3f) (true %.3f, %.3f); largest residual %.1f dB re the peak at (%d, %d)",
-			exact, r, d, rTrue, dTrue, 10*math.Log10(worst/bv), wn-bn, wd-bd)
-	}
-}
-
 func BenchmarkCleanUnit(b *testing.B) {
 	c := MonoBaseline()
 	used, norm := messyMask(c)
@@ -383,4 +321,70 @@ func TestCleanOracle(t *testing.T) {
 	if rms > 1.5*v.NoiseRms {
 		t.Fatalf("residual rms %.3g after cancelling both targets, noise %.3g", rms, v.NoiseRms)
 	}
+}
+
+// bruteUnit is the complex range-Doppler map (fftshifted Doppler, as
+// Doppler leaves it) of a unit target at fractional range bin nR and
+// Doppler bin dD (0 = zero Doppler), through exactly the steps of
+// SenseMono and Detect: the same REs, static removal, window, per symbol
+// normalization, gap filling and Doppler processing.
+func bruteUnit(c Config, used [][]bool, norm []float64, nR, dD float64) [][]complex64 {
+	o := c.Occasions
+	nsc := c.NSC
+	nr, nmax := c.RangeBins()
+	w := Hann(nsc)
+	H := make([][]complex128, o)
+	for l := range H {
+		if norm[l] == 0 {
+			continue
+		}
+		H[l] = make([]complex128, nsc)
+		pl := cmplx.Exp(complex(0, 2*math.Pi*float64(l)*dD/float64(o)))
+		for k := range H[l] {
+			if used[l][k] {
+				H[l][k] = cmplx.Exp(complex(0, -2*math.Pi*float64(k)*nR/float64(nr))) * pl
+			}
+		}
+	}
+	for k := 0; k < nsc; k++ {
+		var s complex128
+		n := 0
+		for l := range H {
+			if H[l] != nil && used[l][k] {
+				s += H[l][k]
+				n++
+			}
+		}
+		if n == 0 {
+			continue
+		}
+		s /= complex(float64(n), 0)
+		for l := range H {
+			if H[l] != nil && used[l][k] {
+				H[l][k] -= s
+			}
+		}
+	}
+	cube := &Cube{U: 1, NBins: nmax, O: o, X: [][][]complex64{make([][]complex64, nmax)}}
+	for n := range cube.X[0] {
+		cube.X[0][n] = make([]complex64, o)
+	}
+	f := NewFFT(nr)
+	gb := make([]complex128, nr)
+	for l := range H {
+		if H[l] == nil {
+			continue
+		}
+		clear(gb)
+		for k := range H[l] {
+			gb[k] = H[l][k] * complex(w[k], 0)
+		}
+		f.Inverse(gb)
+		for n := 0; n < nmax; n++ {
+			cube.X[0][n][l] = complex64(gb[n] * complex(norm[l], 0))
+		}
+	}
+	fillGaps(cube, norm)
+	c.Doppler(cube)
+	return cube.X[0]
 }

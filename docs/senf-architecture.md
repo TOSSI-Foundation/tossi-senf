@@ -5,8 +5,9 @@ SPDX-License-Identifier: Apache-2.0
 
 # SenF software architecture
 
-How the SenF is built. The what and why are in `docs/senf-plan.md`, the
-formulas in `docs/senf-math.md`.
+How the SenF is built. The flow is in `docs/senf-how-it-works.md`, the
+formulas in `docs/senf-math.md`, the sensing inside the gNB in
+`docs/gnb-sensing.md`.
 
 ## 1. Process
 
@@ -139,7 +140,7 @@ exposure: { confidence: 68, defaultPerf: {...} }
 
 ## 6. Provisional NsAP
 
-`specs/asn1/nsap-draft.asn`, module `TOSSI-NsAP-Draft`, written from TS
+`asn1/nsap-draft.asn`, module `TOSSI-NsAP-Draft`, written from TS
 38.483 v0.1.0 clause 9 in the NRPPa layout (NsAP-PDU CHOICE of
 InitiatingMessage / SuccessfulOutcome / UnsuccessfulOutcome with
 procedureCode, criticality, value; ProtocolIE-Container for message IEs;
@@ -158,4 +159,4 @@ as the LMF did for NRPPa, and checked byte for byte with pycrate.
 | unit, service | SBI handlers, authorization, selection, scheduling | TS 29.545 tables; OpenAPI shape check |
 | component | processing + track on simulated rounds | truth from `internal/sim`, TR 38.765 metrics |
 | interop | binary, fake gNBs over SCTP, AF script, NRF and NEF code | truth, logs, pcaps |
-| emulation | OCUDU over ZMQ with the sensing agent | truth, evidence runs |
+| emulation | OCUDU gNB with the sensing inside it, over ZMQ: the monostatic emulator and Sionna RT echoes (`test/sionna`) | truth of the emulator or of Sionna |

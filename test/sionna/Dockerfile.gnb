@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 TOSSI Foundation
+# SPDX-License-Identifier: Apache-2.0
+#
+# OCUDU gNB with the sensing inside it: the gnb binary of the OCUDU branch
+# sensing (Shiva-Marshall/Ocudu-Sensing-for-senf) and the SenF repository's
+# sensing library (make lib). Build from a directory holding both files:
+#   docker build -f Dockerfile.gnb --build-arg BASE=<OCUDU runtime image> -t ocudu/ocudu:sensing <dir>
+ARG BASE
+FROM ${BASE}
+COPY gnb /usr/local/bin/gnb
+COPY libsenf_sensing.so /usr/local/lib/libsenf_sensing.so
+RUN ldconfig

@@ -9,8 +9,8 @@ Every formula the SenF and its test tools use, with its source, the
 conventions, and how the code is checked. Code may only implement what is
 written here; a change of method changes this file first.
 
-Sources are in `specs/` (3GPP) and `references/pdf/` (papers, read as
-`references/txt/`). Short names used below:
+Sources: the 3GPP specifications named in each clause, and the papers
+below. Short names used below:
 
 | Name | Document |
 |---|---|
@@ -21,7 +21,7 @@ Sources are in `specs/` (3GPP) and `references/pdf/` (papers, read as
 | [LEV] | Levanon, "Detection Loss Due to Interfering Targets in Ordered Statistics CFAR", IEEE TAES 24(6), 1988 (summarizes Rohling 1983) |
 | [DBSCAN] | Ester, Kriegel, Sander, Xu, "A Density-Based Algorithm for Discovering Clusters...", KDD 1996 |
 | [EPSG] | IOGP Guidance Note 7-2, Coordinate Conversions and Transformations (2009 edition) |
-| [BS] | Bar-Shalom, Li, Kirubarajan, Estimation with Applications to Tracking and Navigation, Wiley 2001 (textbook, not in `references/`; the formulas used are standard and each is checked numerically) |
+| [BS] | Bar-Shalom, Li, Kirubarajan, Estimation with Applications to Tracking and Navigation, Wiley 2001 (textbook; the formulas used are standard and each is checked numerically) |
 | [TI] | Texas Instruments, "Tracking radar targets with multiple reflection points" |
 
 Oracles (independent implementations used only in tests, never shipped):
@@ -429,7 +429,7 @@ forbidden cells (equal total cost; same assignment where unique).
   a confirmed track takes any gated group. Without this rule, the wide
   gate of a new track (σ_v = 25 m/s) let single TRP false points and
   ghosts confirm it (false alarm 29.8 % instead of 2.0 % in the
-  simulation, `docs/senf-log.md`).
+  simulation).
 - Tentative to *confirmed* after M of the last N rounds updated it
   (default 3 of 4). Only confirmed tracks are reported as objects.
 - A track is *deleted* after K missed rounds in a row (default 5 for
@@ -440,7 +440,7 @@ forbidden cells (equal total cost; same assignment where unique).
   object (multipath ghost, split association). Track initiation from
   measurements outside existing tracks is the usual rule [BS 7.5]; the
   simulation showed duplicates made by multipath ghosts of two TRPs
-  voting together (`docs/senf-log.md`).
+  voting together.
 - Two confirmed tracks are merged, keeping the older object ID, when for
   3 rounds in a row their position difference is within the gate
   (Mahalanobis with P1 + P2) or closer than d_merge (default 5 m; tight
@@ -745,7 +745,7 @@ Calibration (`tools/radareval`, 40 CPIs per range, one target, σ = -12.81 dBsm,
 
 These accuracies are for the LOS-only echo of 7.5. [NIST-M] reports metre-level single-TRP errors with the full TR 38.901 channel (multipath, background, NLOS), which this emulation does not generate.
 
-### 7.9 Time domain sensing on a real downlink (phase 7b)
+### 7.9 Time domain sensing on a real downlink
 
 The sensing agent (`tools/sensagent`) stands between an OCUDU gNB with a ZMQ radio and the UE, or acts as both radio peers when the gNB runs a test mode UE. It takes the gNB's own downlink samples as the transmitted signal, so the waveform is real NR: SSB, PDCCH, PDSCH with DMRS, at 23.04 Msps, band n3, 20 MHz, 15 kHz. The steps (`internal/radar/td.go`):
 

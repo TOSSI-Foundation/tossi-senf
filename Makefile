@@ -9,12 +9,21 @@ TOSSI_LDFLAGS ?= -X github.com/TOSSI-Foundation/Tossi-libs/util/logger.version=$
 	-X github.com/TOSSI-Foundation/Tossi-libs/util/logger.build=$(BUILD)
 ORACLE  ?= $(HOME)/.local/nwdaf/venvs/senf-oracle/bin/python
 
-.PHONY: all build test lint image clean testdata
+.PHONY: all build lib tools test lint image clean testdata
 
 all: build
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w $(TOSSI_LDFLAGS)" -o bin/senf ./cmd/senf
+
+# the sensing library the OCUDU gNB (branch sensing) loads: bin/libsenf_sensing.so
+lib:
+	CGO_ENABLED=1 go build -trimpath -buildmode=c-shared -ldflags "$(TOSSI_LDFLAGS)" -o bin/libsenf_sensing.so ./cmd/ocudu-sensing
+	rm -f bin/libsenf_sensing.h
+
+# the test tools (static, they also run in Alpine containers): af, fakegnb, sensagent, radareval, simeval
+tools:
+	CGO_ENABLED=0 go build -trimpath -o bin/ ./tools/...
 
 test:
 	go test -race ./...

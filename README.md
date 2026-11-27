@@ -7,6 +7,10 @@ SPDX-License-Identifier: Apache-2.0
 
 Sensing Function for TOSSI Core. It detects and tracks aerial objects (UAVs) by gNB mono-static sensing, and reports them to Application Functions.
 
+This repository has two parts:
+- **the SenF**, a TOSSI Core NF (`cmd/senf`);
+- **the sensing that runs inside the gNB**: a library the OCUDU gNB (branch `sensing`) loads, which senses with the gNB's own downlink and talks Ns to the SenF (`cmd/ocudu-sensing`, `docs/gnb-sensing.md`).
+
 | Interface | Specification | Here |
 |---|---|---|
 | Stage 2 | TS 23.137 V20.0.0 | SenF, Nsenf_SensingService, SEN1/SEN2/SEN3 |
@@ -15,7 +19,7 @@ Sensing Function for TOSSI Core. It detects and tracks aerial objects (UAVs) by 
 | Ns (gNB to SenF) | TS 38.480 to 38.483 V0.1.0, TR 38.765 V20.0.0 | SCTP, NsAP; Level C sensing points |
 | Shapes, uncertainty | TS 29.572, TS 23.032 | WGS 84 point, ellipse, altitude |
 
-How it works, step by step: `docs/senf-how-it-works.md`.
+How it works, step by step: `docs/senf-how-it-works.md`. All documents: `docs/README.md`.
 
 ## Build, test, image
 
@@ -23,6 +27,8 @@ Go 1.26 or later, with TOSSI Core's Tossi-libs checked out next to this reposito
 
 ```bash
 make build        # bin/senf
+make lib          # bin/libsenf_sensing.so, the sensing library for the OCUDU gNB (cgo)
+make tools        # bin/af, fakegnb, sensagent, radareval, simeval
 make test         # go test -race ./...
 make lint         # golangci-lint
 make image VERSION=v0.1.0   # tossi/senf:v0.1.0
@@ -60,7 +66,7 @@ bin/senf -config config/senfcfg.yaml
 
 A gNB opens an SCTP association to the Ns port and runs Ns Setup. The SenF then uses it for every subscription whose target area meets the gNB's supported area.
 
-On TOSSI Core the installer (`tossi-deploy`, `deps/senf`) installs it: see `MERGE.md`. `deploy/senf.yaml` is the earlier manifest for the test lab namespace (`aether-5gc`), with a ConfigMap, a Service for the SBI (h2c), a Service for Ns (SCTP), and a Deployment.
+On TOSSI Core: `deploy/senf.yaml` (ConfigMap, Service `senf` for the SBI over HTTPS, Service `senf-ns` for Ns over SCTP, Deployment) and `deploy/deploy-senf.sh`, which issues the SenF's certificate from the core's CA and applies it. The same files are the installer step `deps/senf` of tossi-deploy. Merging into TOSSI Core: `MERGE.md`.
 
 ## Tools
 
@@ -68,7 +74,8 @@ On TOSSI Core the installer (`tossi-deploy`, `deps/senf`) installs it: see `MERG
 |---|---|
 | `tools/fakegnb` | emulated gNBs: each one does Ns Setup and answers SENSING REQUEST with Level C points of a simulated scene (UMa aerial, TR 38.901 / TR 38.765), with `-truth` for the true trajectories. With `-waveform` the points come from the waveform emulation of `internal/radar` instead of an error model |
 | `tools/radareval` | Monte Carlo of the waveform emulation: errors against the bounds, false alarm rate against the CFAR design |
-| `tools/sensagent` | sensing agent next to an OCUDU gNB with a ZMQ radio: uses the gNB's real downlink samples as the sensing waveform, emulates drone echoes on them, reports over Ns (`deploy/ocudu-zmq/`) |
+| `tools/sensagent` | monostatic channel emulator: the radio of an OCUDU gNB over ZMQ. It returns the gNB's own downlink with TX to RX leakage, drone echoes (`-mono`) or Sionna RT echo paths (`-sionna`) and noise, on every receive port (`test/sionna`) |
+| `tools/sionna` | `export_paths.py`: a Sionna RT sensing run as echo paths over time, for `sensagent -sionna` |
 | `tools/af` | test AF: subscribes, prints and saves the notifications. Talks Nsenf directly, or the NEF API with `-nef` (TS 29.522 5.49) |
 | `tools/simeval` | Monte Carlo of the processing chain against the TR 38.765 objectives |
 | `tools/oracle` | Python generators of the test vectors (PROJ, scipy, sklearn, filterpy, pycrate) |
@@ -80,7 +87,10 @@ On TOSSI Core the installer (`tossi-deploy`, `deps/senf`) installs it: see `MERG
 | `internal/geo`, `gad`, `mat`, `stat`, `assign`, `cluster` | WGS 84 / ECEF / ENU, TS 23.032 binary shapes, small linear algebra, chi-square, Hungarian assignment, DBSCAN |
 | `internal/fusion`, `track`, `metrics` | per-round fusion of Level C points, CV Kalman tracking with M-of-N, TR 38.765 metrics |
 | `internal/sim` | the evaluation scenario and error model |
-| `internal/radar` | gNB side of the waveform emulation (test tool): PRS-structured sensing RS (TS 38.211), echoes at every RE and receive element (TR 38.901 7.9), range-Doppler, CFAR, angle (docs/senf-math.md 7.4 to 7.8) |
+| `internal/radar` | the radar: range-Doppler-angle maps, CFAR, successive cancellation (`clean.go`) and the monostatic processing (`SenseMono`) used inside the gNB; also the waveform emulation for the tests (docs/senf-math.md 7.4 to 7.9) |
+| `internal/monosense`, `sensetap`, `nsgnb`, `cmd/ocudu-sensing` | the sensing inside the gNB: tap reader, CPI selection on the gNB's SFN grid, the gNB end of Ns, the C library entry points |
+| `internal/fakegnb` | the simulated gNBs of `tools/fakegnb` |
+| `internal/logger` | TossiCore log lines (Tossi-libs `util/logger`) |
 | `internal/models`, `service`, `area`, `expose`, `jsonpatch`, `auth`, `sbi` | Nsenf_SensingService |
 | `internal/aper`, `nsap`, `ns`, `nssource` | APER, NsAP messages, the SCTP endpoint, the Ns measurement source |
 | `internal/nrf`, `config` | NRF client, configuration |
@@ -98,7 +108,8 @@ On TOSSI Core the installer (`tossi-deploy`, `deps/senf`) installs it: see `MERG
   - The waveform emulation has a LOS echo only.
   - On a real OCUDU downlink (emulated echoes and array; SenF and NEF in the lab): 88 % of reported objects within 20 m, H p50 0.4 m with one TRP. The rest are tracks coasting while their drone flies tangentially, which one monostatic TRP cannot see (`docs/senf-math.md` 7.9).
   - On TOSSI Core with a real srsUE (registration, PDU session, 30 Mbit/s downlink): 85 % of reported objects within 20 m, H p90 2.6 m. The UE is scheduled on a part of the band that changes per slot; the radar then uses the common part (`docs/senf-math.md` 7.9).
-  - Not yet measured with a real radio, real echoes and a real array.
+  - Sensing inside the OCUDU gNB, 2 × 2 array, over ZMQ: 91 % of drone-CPIs detected and 99 % of the AF's objects within 20 m with our emulator; 95 % and 100 % (H p90 2.9 m) on Sionna RT echoes of a city scene, 86 % on a blind scene (`test/sionna/README.md`).
+  - Not yet measured on air with a real radio and real targets.
 - **TRP positions.** A gNB should give its TRP positions as the TS 38.455 9.2.49 high accuracy position, which NsAP's TRPPosition CHOICE carries. With TS 23.032 points (about 1 m steps) the SenF accounts for the quantization, but the TRP position error then dominates the accuracy.
 - **TLS.** The SBI server and clients support https and h2c. On TOSSI Core (installed by `tossi-deploy`) the SenF ran over HTTPS with the core's CA, to the NRF, the NEF and the AF.
 

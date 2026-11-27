@@ -82,8 +82,7 @@ type Options struct {
 	// Dets, when set, is a file for the detections of every CPI (JSON lines).
 	Dets string `json:"dets_file"`
 	// DumpDir, when set, receives every sensed CPI's transmitted and
-	// received samples as given to the radar (tools/tapdump's format), for
-	// offline analysis (internal/radar lab_test.go).
+	// received samples as given to the radar, for offline analysis.
 	DumpDir string `json:"dump_dir"`
 	Seed    uint64 `json:"seed"`
 	// TapWait is how long to wait for the tap file to appear.

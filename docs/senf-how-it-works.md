@@ -6,9 +6,9 @@ SPDX-License-Identifier: Apache-2.0
 # How the SenF works
 
 The end to end flow of a sensing service in TOSSI Core, with the
-specification clause behind each step. Details: `docs/senf-plan.md`
-(design), `docs/senf-math.md` (formulas), `docs/senf-architecture.md`
-(software).
+specification clause behind each step. Details: `docs/senf-math.md`
+(formulas), `docs/senf-architecture.md` (software), `docs/gnb-sensing.md`
+(the sensing inside the gNB).
 
 ## Two points first
 
@@ -81,12 +81,12 @@ AF ◀──notify: objects─── SenF ◀──SENSING REPORT──── gN
 
 ## What is proven so far
 
-- **Built and tested, steps 0 to 9.** Every step has unit tests, and the maths is checked against independent tools.
+- **Built and tested.** Every step has unit tests, and the maths is checked against independent tools.
 - **Two kinds of emulated gNB.** The binaries ran end to end on one host: SenF, emulated gNBs, the AF, and the TOSSI NRF and NEF. The gNBs come in two forms:
   - Level C points from an error model calibrated to the NIST paper;
   - the waveform level. Step 5 is computed: a PRS-structured sensing RS, the echoes at every resource element and antenna element, range-Doppler FFT, CFAR and angle FFT.
-- **Results.** Both forms meet the TR 38.765 UAV objectives against the truth, and the SenF's reported uncertainty matches the actual errors (`evidence/ns-e2e-20261113`, `evidence/nef-e2e-20261113`, `evidence/waveform-e2e-20261113`).
+- **Results.** Both forms meet the TR 38.765 UAV objectives against the truth, and the SenF's reported uncertainty matches the actual errors.
 - **Limit of the waveform emulation.** It uses a line-of-sight echo only, so its accuracy (centimetres) is better than a real channel will give.
-- **On a real gNB's signal, in the lab core.** The same processing ran on a real OCUDU gNB's downlink over ZMQ, with emulated drone echoes and an emulated 8 × 8 array. It reported over Ns to the SenF running in the lab, to an AF directly and through the NEF (`evidence/ocudu-sensing-20261113`, `evidence/lab-20261113`).
-- **Not yet done:** a real radio with real echoes and a real antenna array.
-- **Provisional.** The NsAP encoding and some event names are provisional: 3GPP has not published them yet (`docs/senf-plan.md` section 10).
+- **Monostatic sensing inside a real gNB.** The OCUDU gNB senses with its own downlink and reports over Ns to the SenF of TOSSI Core, delivered through the NEF to the AF (`docs/gnb-sensing.md`). It was tested with emulated echoes over ZMQ, with Sionna RT ray-traced echoes in a city scene (`test/sionna/README.md`), and receive only on a USRP N310.
+- **Not yet done:** on air with a real radio and real targets.
+- **Provisional.** The NsAP encoding and some event names are provisional: 3GPP has not published them yet (`docs/senf-architecture.md` section 6).

@@ -1,0 +1,85 @@
+{
+ "targets": [
+  {
+   "id": "d1",
+   "name": "D1-crossing",
+   "cls": "uav-large",
+   "speed_mps": 10.0,
+   "route": [
+    [
+     77.2284347,
+     28.6140189,
+     70
+    ],
+    [
+     77.2296627,
+     28.6140189,
+     70
+    ]
+   ],
+   "route_loop": true,
+   "lonlat": [
+    77.2284347,
+    28.6140189
+   ],
+   "height_m": 70,
+   "heading_deg": 0.0,
+   "climb_mps": 0.0,
+   "turn_dps": 0.0
+  },
+  {
+   "id": "d2",
+   "name": "D2-radial",
+   "cls": "uav-large",
+   "speed_mps": 8.0,
+   "route": [
+    [
+     77.229151,
+     28.6142884,
+     90
+    ],
+    [
+     77.229151,
+     28.6133002,
+     90
+    ]
+   ],
+   "route_loop": true,
+   "lonlat": [
+    77.229151,
+    28.6142884
+   ],
+   "height_m": 90,
+   "heading_deg": 0.0,
+   "climb_mps": 0.0,
+   "turn_dps": 0.0
+  },
+  {
+   "id": "d3",
+   "name": "D3-diagonal",
+   "cls": "uav-large",
+   "speed_mps": 12.0,
+   "route": [
+    [
+     77.2286394,
+     28.6133002,
+     50
+    ],
+    [
+     77.2295603,
+     28.6141985,
+     50
+    ]
+   ],
+   "route_loop": true,
+   "lonlat": [
+    77.2286394,
+    28.6133002
+   ],
+   "height_m": 50,
+   "heading_deg": 0.0,
+   "climb_mps": 0.0,
+   "turn_dps": 0.0
+  }
+ ]
+}

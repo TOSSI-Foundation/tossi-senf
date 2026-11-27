@@ -62,7 +62,7 @@ func TestPartialOverridesAndErrors(t *testing.T) {
 	}
 }
 
-// The configuration in the lab manifest is valid.
+// The configuration in the Kubernetes manifest (deploy/senf.yaml) is valid.
 func TestDeployConfig(t *testing.T) {
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
@@ -83,7 +83,7 @@ func TestDeployConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Source.Type != "ns" || c.APIRoot() != "http://senf.aether-5gc.svc.cluster.local:8000" || len(c.Nrf.PlmnList) != 1 {
+	if c.Source.Type != "ns" || c.APIRoot() != "https://senf:29545" || len(c.Nrf.PlmnList) != 1 {
 		t.Fatalf("%+v", c)
 	}
 }

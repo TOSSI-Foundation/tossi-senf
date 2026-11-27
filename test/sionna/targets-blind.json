@@ -1,0 +1,139 @@
+{
+ "targets": [
+  {
+   "id": "b1",
+   "name": "B1-uav-large",
+   "cls": "uav-large",
+   "speed_mps": 12.7,
+   "route": [
+    [
+     77.228274,
+     28.6144287,
+     95.7
+    ],
+    [
+     77.2273445,
+     28.6146024,
+     95.7
+    ]
+   ],
+   "route_loop": true,
+   "lonlat": [
+    77.228274,
+    28.6144287
+   ],
+   "height_m": 95.7,
+   "heading_deg": 0.0,
+   "climb_mps": 0.0,
+   "turn_dps": 0.0
+  },
+  {
+   "id": "b2",
+   "name": "B2-uav-large",
+   "cls": "uav-large",
+   "speed_mps": 7.5,
+   "route": [
+    [
+     77.2279743,
+     28.6147388,
+     48.9
+    ],
+    [
+     77.2270276,
+     28.6143803,
+     48.9
+    ]
+   ],
+   "route_loop": true,
+   "lonlat": [
+    77.2279743,
+    28.6147388
+   ],
+   "height_m": 48.9,
+   "heading_deg": 0.0,
+   "climb_mps": 0.0,
+   "turn_dps": 0.0
+  },
+  {
+   "id": "b3",
+   "name": "B3-uav-large",
+   "cls": "uav-large",
+   "speed_mps": 12.0,
+   "route": [
+    [
+     77.2278068,
+     28.6144108,
+     108.9
+    ],
+    [
+     77.2286704,
+     28.6142054,
+     108.9
+    ]
+   ],
+   "route_loop": true,
+   "lonlat": [
+    77.2278068,
+    28.6144108
+   ],
+   "height_m": 108.9,
+   "heading_deg": 0.0,
+   "climb_mps": 0.0,
+   "turn_dps": 0.0
+  },
+  {
+   "id": "b4",
+   "name": "B4-uav-small",
+   "cls": "uav-small",
+   "speed_mps": 12.0,
+   "route": [
+    [
+     77.2281048,
+     28.6138209,
+     34.4
+    ],
+    [
+     77.2287891,
+     28.6139179,
+     34.4
+    ]
+   ],
+   "route_loop": true,
+   "lonlat": [
+    77.2281048,
+    28.6138209
+   ],
+   "height_m": 34.4,
+   "heading_deg": 0.0,
+   "climb_mps": 0.0,
+   "turn_dps": 0.0
+  },
+  {
+   "id": "b5",
+   "name": "B5-uav-small",
+   "cls": "uav-small",
+   "speed_mps": 10.0,
+   "route": [
+    [
+     77.2281749,
+     28.6144426,
+     102.0
+    ],
+    [
+     77.227472,
+     28.6141021,
+     102.0
+    ]
+   ],
+   "route_loop": true,
+   "lonlat": [
+    77.2281749,
+    28.6144426
+   ],
+   "height_m": 102.0,
+   "heading_deg": 0.0,
+   "climb_mps": 0.0,
+   "turn_dps": 0.0
+  }
+ ]
+}
