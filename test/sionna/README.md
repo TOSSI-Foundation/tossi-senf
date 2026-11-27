@@ -121,6 +121,8 @@ The full chain, live (development scene with the fix; detection tolerance 10 m /
 | blind | 23 dBm | 63.6 % | | 100 % | p90 7.1 m |
 | own emulator | 46 dBm | 91.0 % | 4 to 6 | 99.1 % | 3.2 to 5.1 / 10.2 to 11.0 m |
 
+Repeated with `run.sh` on TOSSI-RAN `dev_26_10` plus the sensing patches (dev, 43 dBm): 95.1 % detected, 100 % of the AF's objects within 20 m, horizontal p90 2.79 m.
+
 All runs were healthy: gNB exit code 0, no late slots, no lost tap data, and the SFN check correct (the uplink slots 4, 9, 14 and 19 carried no downlink).
 
 **Reading the results:**
