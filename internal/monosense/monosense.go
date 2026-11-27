@@ -27,11 +27,11 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/nsgnb"
-	"github.com/Shiva-Marshall/tossi-senf/internal/radar"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sensetap"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/fusion"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/nsgnb"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/radar"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/sensetap"
 )
 
 // Options configures the sensing function. The JSON names are the ones the

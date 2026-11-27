@@ -8,7 +8,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/testvec"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/testvec"
 )
 
 func TestAgainstScipy(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"math"
 	"math/cmplx"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
 )
 
 // Successive cancellation (CLEAN) for the monostatic chain.

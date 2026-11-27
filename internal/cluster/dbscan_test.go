@@ -6,7 +6,7 @@ package cluster
 import (
 	"testing"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/testvec"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/testvec"
 )
 
 func TestAgainstScikitLearn(t *testing.T) {

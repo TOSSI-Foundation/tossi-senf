@@ -9,7 +9,7 @@ import (
 	"math/rand/v2"
 	"sync"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
 )
 
 // Time domain sensing on a real downlink (docs/senf-math.md 7.9): the

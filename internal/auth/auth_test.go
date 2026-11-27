@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
 )
 
 func circle(lat, r float64) models.TargetSensingArea {

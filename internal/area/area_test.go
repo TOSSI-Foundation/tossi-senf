@@ -7,8 +7,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
 )
 
 var origin = geo.Geodetic{Lat: 48.1, Lon: 11.6}

@@ -7,11 +7,11 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/metrics"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sim"
-	"github.com/Shiva-Marshall/tossi-senf/internal/track"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/fusion"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/metrics"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/sim"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/track"
 )
 
 // TestObjectives runs the SenF processing (fusion and tracking) on the

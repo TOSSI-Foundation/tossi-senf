@@ -9,8 +9,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sbi"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/sbi"
 )
 
 // validate checks a subscription against TS 29.545 6.1.6.2 and returns a

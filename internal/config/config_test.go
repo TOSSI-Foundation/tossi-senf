@@ -9,8 +9,8 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/fusion"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
 	"go.yaml.in/yaml/v4"
 )
 

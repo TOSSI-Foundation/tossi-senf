@@ -20,13 +20,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
-	"github.com/Shiva-Marshall/tossi-senf/internal/gad"
-	"github.com/Shiva-Marshall/tossi-senf/internal/ns"
-	"github.com/Shiva-Marshall/tossi-senf/internal/nsap"
-	"github.com/Shiva-Marshall/tossi-senf/internal/nssource"
-	"github.com/Shiva-Marshall/tossi-senf/internal/radar"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sim"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/fusion"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/gad"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/ns"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/nsap"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/nssource"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/radar"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/sim"
 	"github.com/ishidawataru/sctp"
 )
 

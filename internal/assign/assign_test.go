@@ -7,7 +7,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/testvec"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/testvec"
 )
 
 type assignCase struct {

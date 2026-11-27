@@ -12,11 +12,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/area"
-	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/service"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sim"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/area"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/fusion"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/service"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/sim"
 )
 
 // Source runs one scenario shared by all subscriptions.

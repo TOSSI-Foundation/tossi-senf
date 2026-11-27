@@ -16,13 +16,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/auth"
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sbi"
-	"github.com/Shiva-Marshall/tossi-senf/internal/service"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sim"
-	"github.com/Shiva-Marshall/tossi-senf/internal/simsource"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/auth"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/sbi"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/service"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/sim"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/simsource"
 )
 
 const speed = 20 // simulated seconds per second

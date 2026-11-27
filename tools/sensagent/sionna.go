@@ -10,7 +10,7 @@ import (
 	"math"
 	"os"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
 )
 
 // sionnaRun is a Sionna RT sensing run as echo paths over time (written by

@@ -9,10 +9,10 @@ import (
 	"sort"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/gad"
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/nsap"
-	"github.com/Shiva-Marshall/tossi-senf/internal/nssource"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/gad"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/nsap"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/nssource"
 )
 
 // PLMNBCD codes a PLMN given as MCC and MNC digits ("00101", "310260") as

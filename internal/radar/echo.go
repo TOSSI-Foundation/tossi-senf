@@ -7,7 +7,7 @@ import (
 	"math"
 	"math/rand/v2"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
 )
 
 const deg = math.Pi / 180

@@ -9,11 +9,11 @@ import (
 	"math"
 	"math/bits"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/assign"
-	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/mat"
-	"github.com/Shiva-Marshall/tossi-senf/internal/stat"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/assign"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/fusion"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/mat"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/stat"
 )
 
 // Status of a track (docs/senf-math.md 5.5).

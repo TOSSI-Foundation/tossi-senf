@@ -8,7 +8,7 @@ import (
 	"math/cmplx"
 	"testing"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
 )
 
 // sionnaTest is a run of one target with one path, delay tau(t) = tau0 +

@@ -18,14 +18,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/area"
-	"github.com/Shiva-Marshall/tossi-senf/internal/auth"
-	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/jsonpatch"
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sbi"
-	"github.com/Shiva-Marshall/tossi-senf/internal/track"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/area"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/auth"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/fusion"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/jsonpatch"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/sbi"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/track"
 )
 
 // APIPrefix is the path of the Nsenf_SensingService API (TS 29.545 6.1.1).

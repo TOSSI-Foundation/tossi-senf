@@ -18,9 +18,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/config"
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sbi"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/config"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/sbi"
+
+	tm "github.com/TOSSI-Foundation/Tossi-libs/openapi/models"
 )
 
 // API versions served (TS 29.545 v0.3.0 annex A.2).
@@ -28,83 +30,56 @@ const (
 	APIVersion        = "v1"
 	APIFullVersion    = "1.0.0-alpha.1"
 	ServiceInstanceID = "nsenf-sensing-1"
-	NFTypeSenF        = "SENF"
-	ServiceName       = "nsenf-sensing"
-	statusRegistered  = "REGISTERED"
+	statusRegistered  = string(tm.NFSTATUS_REGISTERED)
 )
 
-type ipEndPoint struct {
-	Ipv4Address string `json:"ipv4Address,omitempty"`
-	Ipv6Address string `json:"ipv6Address,omitempty"`
-	Transport   string `json:"transport"`
-	Port        int    `json:"port"`
-}
-
-type nfService struct {
-	ServiceInstanceID string       `json:"serviceInstanceId"`
-	ServiceName       string       `json:"serviceName"`
-	Versions          []version    `json:"versions"`
-	Scheme            string       `json:"scheme"`
-	NfServiceStatus   string       `json:"nfServiceStatus"`
-	Fqdn              string       `json:"fqdn,omitempty"`
-	IPEndPoints       []ipEndPoint `json:"ipEndPoints,omitempty"`
-	AllowedNfTypes    []string     `json:"allowedNfTypes,omitempty"`
-}
-
-type version struct {
-	APIVersionInURI string `json:"apiVersionInUri"`
-	APIFullVersion  string `json:"apiFullVersion"`
-}
-
-// SenfInfo is TS 29.510 SenfInfo; serviceArea's type is FFS in v20.1.0 and
-// is a GeographicArea list here.
-type SenfInfo struct {
-	ServiceArea []models.GeographicArea `json:"serviceArea,omitempty"`
-}
-
-// Profile is the subset of NFProfile (TS 29.510 6.1.6.2.2) the SenF sends.
-type Profile struct {
-	NfInstanceID   string               `json:"nfInstanceId"`
-	NfInstanceName string               `json:"nfInstanceName,omitempty"`
-	NfType         string               `json:"nfType"`
-	NfStatus       string               `json:"nfStatus"`
-	PlmnList       []models.PlmnID      `json:"plmnList,omitempty"`
-	HeartBeatTimer int                  `json:"heartBeatTimer,omitempty"`
-	Fqdn           string               `json:"fqdn,omitempty"`
-	Ipv4Addresses  []string             `json:"ipv4Addresses,omitempty"`
-	Ipv6Addresses  []string             `json:"ipv6Addresses,omitempty"`
-	NfServices     []nfService          `json:"nfServices"`
-	NfServiceList  map[string]nfService `json:"nfServiceList"`
-	SenfInfo       *SenfInfo            `json:"senfInfo,omitempty"`
-}
-
-// BuildProfile returns the SenF's NF profile.
-func BuildProfile(c *config.Config) Profile {
-	svc := nfService{
-		ServiceInstanceID: ServiceInstanceID, ServiceName: ServiceName,
-		Versions: []version{{APIVersionInURI: APIVersion, APIFullVersion: APIFullVersion}},
-		Scheme:   c.Sbi.Scheme, NfServiceStatus: statusRegistered,
-		AllowedNfTypes: []string{"NEF", "AF"},
+// BuildProfile returns the SenF's NF profile, in Tossi-libs' TS 29.510 models (as every TossiCore NF builds its own):
+// NF type SENF, the nsenf-sensing service and senfInfo.
+func BuildProfile(c *config.Config) (tm.NFProfile, error) {
+	svc := tm.NFService{
+		ServiceInstanceId: ServiceInstanceID, ServiceName: tm.SERVICENAME_NSENF_SENSING,
+		Versions: []tm.NFServiceVersion{{ApiVersionInUri: APIVersion, ApiFullVersion: APIFullVersion}},
+		Scheme:   tm.UriScheme(c.Sbi.Scheme), NfServiceStatus: tm.NFSERVICESTATUS_REGISTERED,
+		AllowedNfTypes: []tm.NFType{tm.NFTYPE_NEF, tm.NFTYPE_AF},
 	}
-	p := Profile{
-		NfInstanceID: c.NfInstanceID, NfInstanceName: "tossi-senf", NfType: NFTypeSenF, NfStatus: statusRegistered,
-		HeartBeatTimer: c.Nrf.HeartbeatSeconds, SenfInfo: &SenfInfo{ServiceArea: c.Nrf.ServiceArea},
-		PlmnList: c.Nrf.PlmnList,
+	name := "tossi-senf"
+	hb := int32(c.Nrf.HeartbeatSeconds)
+	p := tm.NFProfile{
+		NfInstanceId: c.NfInstanceID, NfInstanceName: &name, NfType: tm.NFTYPE_SENF, NfStatus: tm.NFSTATUS_REGISTERED,
+		HeartBeatTimer: &hb,
 	}
-	ep := ipEndPoint{Transport: "TCP", Port: c.Sbi.Port}
+	for _, pl := range c.Nrf.PlmnList {
+		p.PlmnList = append(p.PlmnList, tm.PlmnId{Mcc: pl.Mcc, Mnc: pl.Mnc})
+	}
+	// the service area: the SenF's own GAD shapes (TS 23.032) in the libs' GeographicArea, through their common JSON form
+	info := tm.SenfInfo{}
+	if len(c.Nrf.ServiceArea) > 0 {
+		raw, err := json.Marshal(c.Nrf.ServiceArea)
+		if err != nil {
+			return p, err
+		}
+		if err := json.Unmarshal(raw, &info.ServiceArea); err != nil {
+			return p, fmt.Errorf("senfInfo.serviceArea: %w", err)
+		}
+	}
+	p.SenfInfo = &info
+	port := int32(c.Sbi.Port)
+	tcp := tm.TRANSPORTPROTOCOL_TCP
+	ep := tm.IpEndPoint{Transport: &tcp, Port: &port}
 	if ip := net.ParseIP(c.Sbi.RegisterAddress); ip != nil && ip.To4() != nil {
-		p.Ipv4Addresses, ep.Ipv4Address = []string{ip.String()}, ip.String()
-		svc.IPEndPoints = []ipEndPoint{ep}
+		a := ip.String()
+		p.Ipv4Addresses, ep.Ipv4Address = []string{a}, &a
 	} else if ip != nil {
-		p.Ipv6Addresses, ep.Ipv6Address = []string{ip.String()}, ip.String()
-		svc.IPEndPoints = []ipEndPoint{ep}
+		a := ip.String()
+		p.Ipv6Addresses, ep.Ipv6Address = []string{a}, &a
 	} else {
-		p.Fqdn, svc.Fqdn = c.Sbi.RegisterAddress, c.Sbi.RegisterAddress
-		svc.IPEndPoints = []ipEndPoint{{Transport: "TCP", Port: c.Sbi.Port}}
+		f := c.Sbi.RegisterAddress
+		p.Fqdn, svc.Fqdn = &f, &f
 	}
-	p.NfServices = []nfService{svc}
-	p.NfServiceList = map[string]nfService{ServiceInstanceID: svc}
-	return p
+	svc.IpEndPoints = []tm.IpEndPoint{ep}
+	p.NfServices = []tm.NFService{svc}
+	p.SetNfServiceList(map[string]tm.NFService{ServiceInstanceID: svc})
+	return p, nil
 }
 
 // Client keeps the registration alive.
@@ -112,14 +87,18 @@ type Client struct {
 	cfg     *config.Config
 	http    *http.Client
 	log     *slog.Logger
-	profile Profile
+	profile tm.NFProfile
 	// Registered, when set, is called after each successful registration (the first one makes the SenF ready).
 	Registered func(heartbeat time.Duration)
 }
 
 // New returns an NRF client.
-func New(c *config.Config, h *http.Client, log *slog.Logger) *Client {
-	return &Client{cfg: c, http: h, log: log.With("part", "nrf"), profile: BuildProfile(c)}
+func New(c *config.Config, h *http.Client, log *slog.Logger) (*Client, error) {
+	p, err := BuildProfile(c)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{cfg: c, http: h, log: log.With("part", "nrf"), profile: p}, nil
 }
 
 func (c *Client) url() string {
@@ -154,14 +133,21 @@ func (c *Client) do(ctx context.Context, method, ctype string, body any) (int, [
 // Register sends NFRegister (PUT, TS 29.510 5.2.2.2.2) and returns the
 // heartbeat period the NRF granted.
 func (c *Client) Register(ctx context.Context) (time.Duration, error) {
-	st, raw, err := c.do(ctx, http.MethodPut, sbi.ContentJSON, c.profile)
+	// the libs model carries no JSON tags: ToMap gives its TS 29.510 JSON form, as the libs' own NRF client sends it
+	body, err := c.profile.ToMap()
+	if err != nil {
+		return 0, err
+	}
+	st, raw, err := c.do(ctx, http.MethodPut, sbi.ContentJSON, body)
 	if err != nil {
 		return 0, err
 	}
 	if st != http.StatusOK && st != http.StatusCreated {
 		return 0, fmt.Errorf("NFRegister: %d %s", st, raw)
 	}
-	var granted Profile
+	var granted struct {
+		HeartBeatTimer int `json:"heartBeatTimer"`
+	}
 	hb := time.Duration(c.cfg.Nrf.HeartbeatSeconds) * time.Second
 	if json.Unmarshal(raw, &granted) == nil && granted.HeartBeatTimer > 0 {
 		hb = time.Duration(granted.HeartBeatTimer) * time.Second

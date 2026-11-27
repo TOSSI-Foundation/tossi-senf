@@ -8,7 +8,7 @@ import (
 	"math"
 	"sync"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
 )
 
 // SenseMono runs one CPI of Occasions OFDM symbols of monostatic sensing on

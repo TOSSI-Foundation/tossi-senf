@@ -6,7 +6,7 @@ package geo
 import (
 	"testing"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/testvec"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/testvec"
 )
 
 func TestInsideAgainstMatplotlib(t *testing.T) {

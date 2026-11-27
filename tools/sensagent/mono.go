@@ -12,8 +12,8 @@ import (
 	"math/rand/v2"
 	"sync"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/radar"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/radar"
 )
 
 // mono is the monostatic channel of a sensing gNB for the standalone mode

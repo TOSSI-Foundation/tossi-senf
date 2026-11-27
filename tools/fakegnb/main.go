@@ -20,10 +20,10 @@ import (
 	"os/signal"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/fakegnb"
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/radar"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sim"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/fakegnb"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/radar"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/sim"
 )
 
 func main() {

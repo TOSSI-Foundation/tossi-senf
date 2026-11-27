@@ -33,7 +33,7 @@ The patches are in `patches/` of the hand-over, one directory per repository, ma
    - Like the other NFs, `go.mod` replaces Tossi-libs with the sibling `../tossi-libs`. TOSSI-CORE's `go.work` replaces it with `libs/tossi-libs`.
    - It uses only Tossi-libs `util/logger`, which `main` already has: its log lines are TossiCore lines (NF `SENF`).
    - Image: `make image VERSION=<tag>`, which passes `../tossi-libs` as the build context `tossilibs`.
-   - The Go module path is still `github.com/Shiva-Marshall/tossi-senf`. Rename it to the TOSSI-Foundation path when it moves (one `sed` over the imports).
+   - The Go module path is still `github.com/TOSSI-Foundation/tossi-senf`. Rename it to the TOSSI-Foundation path when it moves (one `sed` over the imports).
 5. **TOSSI-RAN.** Apply on `dev_26_10`, build `gnb`, and add the library (`make lib` here, `bin/libsenf_sensing.so`) to the gNB image: see `test/sionna/Dockerfile.gnb`.
    - With `sensing.enabled: false` (the default), nothing is loaded and the gNB is unchanged.
 6. **Installer.** `deploy/senf.yaml` and `deploy/deploy-senf.sh` install the SenF into a running TOSSI Core (below).

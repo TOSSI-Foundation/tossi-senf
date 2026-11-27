@@ -13,7 +13,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/aper"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/aper"
 )
 
 // PDUType is the NsAP-PDU alternative.

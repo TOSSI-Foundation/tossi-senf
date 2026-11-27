@@ -1,4 +1,4 @@
-module github.com/Shiva-Marshall/tossi-senf
+module github.com/TOSSI-Foundation/tossi-senf
 
 go 1.26.0
 

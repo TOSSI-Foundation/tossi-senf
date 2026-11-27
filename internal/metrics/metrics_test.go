@@ -7,8 +7,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/testvec"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/testvec"
 )
 
 func TestPercentileAgainstNumpy(t *testing.T) {

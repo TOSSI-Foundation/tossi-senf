@@ -18,15 +18,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/auth"
-	"github.com/Shiva-Marshall/tossi-senf/internal/fakegnb"
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
-	"github.com/Shiva-Marshall/tossi-senf/internal/ns"
-	"github.com/Shiva-Marshall/tossi-senf/internal/nssource"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sbi"
-	"github.com/Shiva-Marshall/tossi-senf/internal/service"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sim"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/auth"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/fakegnb"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/ns"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/nssource"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/sbi"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/service"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/sim"
 )
 
 func h2c(h http.Handler) *httptest.Server {

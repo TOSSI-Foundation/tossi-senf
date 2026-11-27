@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/nsap"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/nsap"
 	"github.com/ishidawataru/sctp"
 )
 

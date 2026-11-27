@@ -9,8 +9,8 @@ import (
 	"math"
 	"sort"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/assign"
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/assign"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
 )
 
 // Object is a true target or a reported object.

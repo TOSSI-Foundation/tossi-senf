@@ -19,17 +19,17 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/config"
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/logger"
-	"github.com/Shiva-Marshall/tossi-senf/internal/nrf"
-	"github.com/Shiva-Marshall/tossi-senf/internal/ns"
-	"github.com/Shiva-Marshall/tossi-senf/internal/nssource"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sbi"
-	"github.com/Shiva-Marshall/tossi-senf/internal/service"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sim"
-	"github.com/Shiva-Marshall/tossi-senf/internal/simsource"
 	tossilog "github.com/TOSSI-Foundation/Tossi-libs/util/logger"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/config"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/logger"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/nrf"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/ns"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/nssource"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/sbi"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/service"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/sim"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/simsource"
 )
 
 func main() {
@@ -91,9 +91,12 @@ func run(path string) error {
 	}()
 	nrfDone := make(chan struct{})
 	if cfg.Nrf.Register {
+		c, err := nrf.New(cfg, client, log) // a profile that cannot be built stops the start
+		if err != nil {
+			return fmt.Errorf("NRF profile: %w", err)
+		}
 		go func() {
 			defer close(nrfDone)
-			c := nrf.New(cfg, client, log)
 			c.Registered = func(hb time.Duration) { ready("nf_instance", cfg.NfInstanceID, "heartbeat_s", int(hb.Seconds())) }
 			c.Run(ctx)
 		}()

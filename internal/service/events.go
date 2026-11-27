@@ -6,8 +6,8 @@ package service
 import (
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
-	"github.com/Shiva-Marshall/tossi-senf/internal/track"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/track"
 )
 
 // eventState holds the two round hysteresis of docs/senf-math.md 6.2: a

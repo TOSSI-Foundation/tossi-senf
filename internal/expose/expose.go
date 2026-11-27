@@ -10,11 +10,11 @@ import (
 	"math"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/mat"
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
-	"github.com/Shiva-Marshall/tossi-senf/internal/stat"
-	"github.com/Shiva-Marshall/tossi-senf/internal/track"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/mat"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/stat"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/track"
 )
 
 const (

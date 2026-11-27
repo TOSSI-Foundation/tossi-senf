@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/aper"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/aper"
 )
 
 // Limits of TOSSI-NsAP-Draft-Constants.

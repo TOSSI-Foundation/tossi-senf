@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
 )
 
 // abort drops what is queued, cancels the POST in flight and returns

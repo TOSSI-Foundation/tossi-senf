@@ -7,10 +7,10 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/area"
-	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/area"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/fusion"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
 )
 
 // ErrNoSenE means no sensing entity (gNB) can serve the target area

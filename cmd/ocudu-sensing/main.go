@@ -33,10 +33,10 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/logger"
-	"github.com/Shiva-Marshall/tossi-senf/internal/monosense"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sensetap"
 	tossilog "github.com/TOSSI-Foundation/Tossi-libs/util/logger"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/logger"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/monosense"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/sensetap"
 )
 
 // config is monosense.Options plus what belongs to the library.

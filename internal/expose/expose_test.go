@@ -8,9 +8,9 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/mat"
-	"github.com/Shiva-Marshall/tossi-senf/internal/track"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/mat"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/track"
 )
 
 // randomState returns a state about 2 km from the frame origin with a

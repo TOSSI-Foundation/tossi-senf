@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
-	"github.com/Shiva-Marshall/tossi-senf/internal/sbi"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/sbi"
 )
 
 // notifier sends the notifications of one subscription in order

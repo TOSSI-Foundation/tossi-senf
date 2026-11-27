@@ -11,8 +11,8 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
 )
 
 // ErrShape is returned for shapes that cannot describe an area.

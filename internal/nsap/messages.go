@@ -6,7 +6,7 @@ package nsap
 import (
 	"fmt"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/aper"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/aper"
 )
 
 // Message is a typed NsAP message.

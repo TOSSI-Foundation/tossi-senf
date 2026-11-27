@@ -11,13 +11,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/area"
-	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
-	"github.com/Shiva-Marshall/tossi-senf/internal/ns"
-	"github.com/Shiva-Marshall/tossi-senf/internal/nsap"
-	"github.com/Shiva-Marshall/tossi-senf/internal/service"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/area"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/fusion"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/ns"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/nsap"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/service"
 )
 
 // Source runs sensing over the Ns interface.

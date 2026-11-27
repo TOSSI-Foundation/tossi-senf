@@ -10,8 +10,8 @@ import (
 	"errors"
 	"math"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/mat"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/mat"
 )
 
 // StateDim is the length of the state (E, N, U, vE, vN, vU).

@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
 )
 
 // Media types, TS 29.500 clause 5.4.

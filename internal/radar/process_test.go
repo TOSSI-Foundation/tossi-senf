@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
 )
 
 // One target at a known geometry: the detection matches range, radial

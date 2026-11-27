@@ -12,10 +12,10 @@ import (
 	"math"
 	"sort"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/cluster"
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/mat"
-	"github.com/Shiva-Marshall/tossi-senf/internal/stat"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/cluster"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/mat"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/stat"
 )
 
 // TRP is a sensing TRP as seen from the working frame.

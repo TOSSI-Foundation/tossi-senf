@@ -8,8 +8,8 @@ import (
 	"math/rand/v2"
 	"sync"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/stat"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/stat"
 )
 
 // Detection is one CFAR detection with its estimates (docs/senf-math.md 7.6

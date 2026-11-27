@@ -17,10 +17,10 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/auth"
-	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
-	"github.com/Shiva-Marshall/tossi-senf/internal/track"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/auth"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/fusion"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/track"
 	"go.yaml.in/yaml/v4"
 )
 

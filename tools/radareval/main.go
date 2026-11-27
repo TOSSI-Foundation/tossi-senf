@@ -15,8 +15,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/radar"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/radar"
 )
 
 const deg = math.Pi / 180

@@ -15,9 +15,9 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/ns"
-	"github.com/Shiva-Marshall/tossi-senf/internal/nsap"
-	"github.com/Shiva-Marshall/tossi-senf/internal/radar"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/ns"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/nsap"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/radar"
 )
 
 // ofdm is nsym CP-OFDM symbols of random QPSK on the grid's used

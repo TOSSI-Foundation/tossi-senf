@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/models"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/models"
 )
 
 // The NEF SensingService API types, TS 29.522 V20.1.0 clause 5.49.5, with

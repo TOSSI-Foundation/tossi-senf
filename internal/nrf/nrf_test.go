@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/config"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/config"
 )
 
 func TestRegisterHeartbeatDeregister(t *testing.T) {
@@ -55,8 +55,13 @@ func TestRegisterHeartbeatDeregister(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		New(c, http.DefaultClient, slog.New(slog.NewTextHandler(io.Discard, nil))).Run(ctx)
-		close(done)
+		defer close(done)
+		cl, err := New(c, http.DefaultClient, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		cl.Run(ctx)
 	}()
 	time.Sleep(1500 * time.Millisecond) // the NRF granted a 1 s heartbeat
 	cancel()

@@ -22,13 +22,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Shiva-Marshall/tossi-senf/internal/area"
-	"github.com/Shiva-Marshall/tossi-senf/internal/fusion"
-	"github.com/Shiva-Marshall/tossi-senf/internal/gad"
-	"github.com/Shiva-Marshall/tossi-senf/internal/geo"
-	"github.com/Shiva-Marshall/tossi-senf/internal/ns"
-	"github.com/Shiva-Marshall/tossi-senf/internal/nsap"
-	"github.com/Shiva-Marshall/tossi-senf/internal/nssource"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/area"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/fusion"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/gad"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/geo"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/ns"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/nsap"
+	"github.com/TOSSI-Foundation/tossi-senf/internal/nssource"
 	"github.com/ishidawataru/sctp"
 )
 
