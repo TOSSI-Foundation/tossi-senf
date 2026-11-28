@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -43,6 +44,14 @@ func serveMetrics(ctx context.Context, numbers func() []any, log *slog.Logger) {
 	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		_, _ = w.Write([]byte(metricsText(numbers())))
+	})
+	mux.HandleFunc("GET /gnbs", func(w http.ResponseWriter, r *http.Request) {
+		list := []gnbView{}
+		if nsGNBs != nil {
+			list = viewGNBs(nsGNBs())
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"gnbs": list})
 	})
 	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {

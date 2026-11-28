@@ -144,6 +144,7 @@ func source(ctx context.Context, cfg *config.Config, log *slog.Logger) (service.
 				nslog.Error("Ns interface stopped", "err", err)
 			}
 		}()
+		nsGNBs = srv.GNBs // GET /gnbs: the gNBs sensing for this SenF, for the NMS
 		return nssource.New(srv, log), srv.StatusNumbers, nil
 	case "sim":
 		s := cfg.Source.Sim
