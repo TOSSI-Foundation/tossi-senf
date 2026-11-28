@@ -56,6 +56,8 @@ type (
 	}
 	stopMsg   struct{ reply chan struct{} }
 	notifFail struct{ err error }
+	// shutdownMsg: the SenF is stopping; the AF is told its subscription ended (TerminationInd), then it ends
+	shutdownMsg struct{ reply chan struct{} }
 )
 
 // Round and Failed make sub a Sink for its source.
@@ -100,6 +102,12 @@ func (s *sub) run() {
 				s.unsubscribed = true
 				s.terminate("", false)
 				close(m.reply)
+			case shutdownMsg:
+				// the SenF is stopping (a restart, new settings): the AF is told, so it never waits for notifications
+				// from a subscription that is gone (live 2026-11-28: subscribed, the SenF restarted, nothing ever came)
+				s.terminate(models.CauseUnspecified, true)
+				s.notifier.close() // sent before the SenF goes (bounded by Shutdown's wait)
+				close(m.reply)
 			case snapshotMsg:
 				m.f()
 			}
@@ -113,6 +121,9 @@ func (s *sub) run() {
 		case m := <-s.inbox:
 			if st, ok := m.(stopMsg); ok {
 				close(st.reply)
+			}
+			if sd, ok := m.(shutdownMsg); ok {
+				close(sd.reply)
 			}
 			if u, ok := m.(updateMsg); ok {
 				u.reply <- errEnded

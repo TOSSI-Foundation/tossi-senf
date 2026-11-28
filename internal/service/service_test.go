@@ -355,3 +355,20 @@ func TestPatchAndDelete(t *testing.T) {
 		t.Fatal("still reporting or measuring after delete")
 	}
 }
+
+// The SenF stopping tells each AF its subscription ended, so none waits for notifications from a SenF that is gone
+// (live 2026-11-28: subscribed, the SenF restarted with new settings, nothing ever came).
+func TestShutdownTellsTheAF(t *testing.T) {
+	e := newEnv(t, nil)
+	sub := e.subscription(&models.SensingReportingParams{RepMode: models.Periodic, RepInterval: intp(60)})
+	if resp, raw := e.do(t, "POST", APIPath, sbi.ContentJSON, sub); resp.StatusCode != 201 {
+		t.Fatalf("create: %d %s", resp.StatusCode, raw)
+	}
+	e.svc.Shutdown(3 * time.Second)
+	notes := e.af.waitFor(t, 3*time.Second, func(n []models.SensingServiceNotification) bool {
+		return len(n) > 0 && n[len(n)-1].TerminationInd
+	})
+	if last := notes[len(notes)-1]; !last.TerminationInd || last.Cause != models.CauseUnspecified || e.svc.Count() != 0 {
+		t.Fatalf("got %+v, %d subscriptions left", last, e.svc.Count())
+	}
+}

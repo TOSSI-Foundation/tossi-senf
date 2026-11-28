@@ -114,7 +114,7 @@ func run(path string) error {
 	case <-ctx.Done():
 	}
 	log.Info("SenF stopping")
-	svc.Close()
+	svc.Shutdown(5 * time.Second) // every AF told its subscription ended, so none waits for a SenF that is gone
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(sctx); err != nil {

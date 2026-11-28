@@ -105,6 +105,36 @@ func (s *Service) Count() int {
 	return len(s.subs)
 }
 
+// Shutdown ends every subscription telling its AF (a termination notification, TS 29.545 5.2.2.4.2), waiting at most
+// d for the notifications to go: an AF that does not answer never holds the SenF's stop.
+func (s *Service) Shutdown(d time.Duration) {
+	s.mu.Lock()
+	subs := make([]*sub, 0, len(s.subs))
+	for _, x := range s.subs {
+		subs = append(subs, x)
+	}
+	s.mu.Unlock()
+	deadline := time.After(d)
+	var replies []chan struct{}
+	for _, x := range subs {
+		r := make(chan struct{})
+		select {
+		case x.inbox <- shutdownMsg{r}:
+			replies = append(replies, r)
+		case <-x.done:
+		case <-deadline:
+			return
+		}
+	}
+	for _, r := range replies {
+		select {
+		case <-r:
+		case <-deadline:
+			return
+		}
+	}
+}
+
 // Close ends all subscriptions (no notification: the SenF is stopping).
 func (s *Service) Close() {
 	s.mu.Lock()
