@@ -4,6 +4,7 @@
 package geo
 
 import (
+	"math"
 	"testing"
 
 	"github.com/TOSSI-Foundation/tossi-senf/internal/testvec"
@@ -44,5 +45,26 @@ func TestPolygonRelations(t *testing.T) {
 	}
 	if !SegmentsIntersect(XY{0, 0}, XY{10, 0}, XY{10, 0}, XY{10, 10}) {
 		t.Fatal("touching segments")
+	}
+}
+
+// an area exactly equal to the authorized one is inside it; one a little bigger is not (2026-11-28)
+func TestAPolygonIsInsideItselfButNotInsideASmallerOne(t *testing.T) {
+	circle := func(r float64) []XY {
+		var out []XY
+		for i := 0; i < 64; i++ {
+			a := 2 * math.Pi * float64(i) / 64
+			out = append(out, XY{r * math.Cos(a), r * math.Sin(a)})
+		}
+		return out
+	}
+	if !PolygonInside(circle(3000), circle(3000)) {
+		t.Fatal("an area is not inside itself")
+	}
+	if PolygonInside(circle(3001), circle(3000)) {
+		t.Fatal("a bigger area is inside a smaller one")
+	}
+	if !PolygonInside(circle(2000), circle(3000)) {
+		t.Fatal("a smaller area is not inside")
 	}
 }

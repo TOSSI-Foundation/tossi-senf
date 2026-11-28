@@ -73,7 +73,9 @@ func PolygonsIntersect(p, q []XY) bool {
 // vertex of in is inside out and no edges cross properly.
 func PolygonInside(in, out []XY) bool {
 	for _, v := range in {
-		if !Inside(out, v) {
+		// a vertex ON out's edge is inside it (live 2026-11-28: an AF asking exactly its authorized circle was refused,
+		// TARGET_AREA_NOT_SERVABLE: every vertex sat on the edge, where the winding number can be 0)
+		if !Inside(out, v) && !OnEdge(out, v) {
 			return false
 		}
 	}
@@ -89,4 +91,26 @@ func PolygonInside(in, out []XY) bool {
 		}
 	}
 	return true
+}
+
+// edgeTolerance: how far from an edge a point still counts as on it (metres in the ENU frames used here; far below
+// any area's size and far above float rounding)
+const edgeTolerance = 1e-6
+
+// OnEdge reports whether p lies on an edge of pol (within edgeTolerance).
+func OnEdge(pol []XY, p XY) bool {
+	for i := range pol {
+		a, b := pol[i], pol[(i+1)%len(pol)]
+		dx, dy := b[0]-a[0], b[1]-a[1]
+		l2 := dx*dx + dy*dy
+		t := 0.0
+		if l2 > 0 {
+			t = max(0, min(1, ((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l2))
+		}
+		ex, ey := a[0]+t*dx-p[0], a[1]+t*dy-p[1]
+		if ex*ex+ey*ey <= edgeTolerance*edgeTolerance {
+			return true
+		}
+	}
+	return false
 }
