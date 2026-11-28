@@ -14,6 +14,15 @@ COPY . .
 ARG TOSSI_LDFLAGS
 RUN make build VERSION=${VERSION} ${TOSSI_LDFLAGS:+TOSSI_LDFLAGS="$TOSSI_LDFLAGS"}
 
+# the test AF (tools/af), its own image: the NMS runs it next to the SenF for a sensing test (build with --target af).
+# Before the senf stage: a build without --target makes the last stage, which stays the SenF.
+FROM builder AS af-build
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/af ./tools/af
+FROM alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS af
+COPY --from=af-build /out/af /usr/local/bin/af
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/af"]
+
 FROM alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS senf
 
 ARG VERSION=dev
