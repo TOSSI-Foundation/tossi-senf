@@ -75,6 +75,7 @@ func run(path string) error {
 	scfg.OneTimeRounds = cfg.Sensing.OneTimeRounds
 	svc := service.New(scfg, src, client, log)
 	tossilog.StartStatus(sugar, "SENF", func() []any { return append(svc.StatusNumbers(), srcNumbers()...) })
+	go serveMetrics(ctx, func() []any { return append(svc.StatusNumbers(), srcNumbers()...) }, log) // its KPIs, as every TossiCore NF
 	ready := func(keysAndValues ...any) {
 		tossilog.LogReady(sugar, "SENF", append([]any{"sbi", cfg.APIRoot(), "source", cfg.Source.Type}, keysAndValues...)...)
 	}
