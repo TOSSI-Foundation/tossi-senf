@@ -16,6 +16,9 @@ import (
 // nsGNBs lists the gNBs on Ns (set when the source is Ns; nil for the simulated sources).
 var nsGNBs func() []*ns.GNB
 
+// senfRounds: the last measurement rounds' echo points (GET /rounds), set once the service exists.
+var senfRounds func() any
+
 type areaView struct {
 	Lat     float64      `json:"lat"`
 	Lon     float64      `json:"lon"`

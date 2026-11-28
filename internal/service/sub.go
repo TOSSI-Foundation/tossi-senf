@@ -189,6 +189,7 @@ func (s *sub) onRound(r Round) {
 		return
 	}
 	s.rounds++
+	s.svc.keepRound(r) // the echo points, for the NMS's Range-Doppler view
 	groups := fusion.Round(r.TRPs, r.Points, s.svc.cfg.Fusion, r.Covering)
 	s.tracker.Step(r.Time.Sub(s.t0).Seconds(), r.TRPs, groups)
 	rp := s.model.SensRepParams

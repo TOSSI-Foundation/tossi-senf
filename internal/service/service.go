@@ -61,6 +61,9 @@ type Service struct {
 
 	mu   sync.Mutex
 	subs map[string]*sub
+
+	rmu    sync.Mutex
+	rounds []EchoRound // the last rounds' echo points (rounds.go)
 }
 
 // StatusNumbers returns the service's numbers for the TossiCore status line: the sensing subscriptions it holds.
