@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 coRAN LABS Private Limited
 # SPDX-FileCopyrightText: 2026 TOSSI Foundation
 # SPDX-License-Identifier: Apache-2.0
 """Reference values for internal/fusion (docs/senf-math.md 3.1, 4.5, 4.6).

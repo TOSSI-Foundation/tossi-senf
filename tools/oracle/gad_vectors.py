@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 coRAN LABS Private Limited
 # SPDX-FileCopyrightText: 2026 TOSSI Foundation
 # SPDX-License-Identifier: Apache-2.0
 """Reference TS 23.032 binary encodings for internal/gad (docs/senf-math.md 2).

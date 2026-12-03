@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 coRAN LABS Private Limited
 # SPDX-FileCopyrightText: 2026 TOSSI Foundation
 # SPDX-License-Identifier: Apache-2.0
 """Reference filter runs for internal/track (docs/senf-math.md clause 5).
