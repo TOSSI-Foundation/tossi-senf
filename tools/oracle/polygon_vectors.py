@@ -1,4 +1,3 @@
-# SPDX-FileCopyrightText: 2026 coRAN LABS Private Limited
 # SPDX-FileCopyrightText: 2026 TOSSI Foundation
 # SPDX-License-Identifier: Apache-2.0
 """Point in polygon reference for internal/geo from matplotlib Path
